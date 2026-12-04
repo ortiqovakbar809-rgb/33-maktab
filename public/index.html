@@ -4,28 +4,170 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#2875d7">
-  <title>33-maktab | Elektron ta’lim platformasi</title>
+  <meta name="theme-color" content="#142b45">
+  <meta name="description" content="33-o‘rta ta’lim maktabi — bilim, tarbiya va kelajak sari.">
+  <title>33-maktab | Bilim va kelajak</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+
   <header class="topbar">
-    <a class="brand" href="/">33 <span>-o‘rta ta’lim maktabi </span></a>
-    <span class="top-caption">Elektron ta’lim platformasi</span>
+    <a class="brand" href="/">
+      <span class="brand-number">33</span>
+      <span class="brand-name">O‘RTA TA’LIM MAKTABI</span>
+    </a>
+
+    <nav class="main-nav">
+      <a href="#homeHero">Bosh sahifa</a>
+      <a href="#about">Maktab haqida</a>
+      <a href="#education">Ta’lim</a>
+      <a href="#news">Yangiliklar</a>
+      <a href="#gallery">Galereya</a>
+    </nav>
+
+    <a class="header-login" href="#portals">Kabinetga kirish ↗</a>
   </header>
 
   <main id="app">
-    <section class="hero" id="homeHero">
-      <div>
+
+    <!-- HERO -->
+    <section class="hero hero-photo" id="homeHero">
+      <div class="hero-overlay"></div>
+
+      <div class="hero-content">
         <span class="eyebrow">33-O‘RTA TA’LIM MAKTABI</span>
-        <h1>Bilim sari<br><span>yangi qadam.</span></h1>
-        <p>O‘quvchilar, o‘qituvchilar va maktab boshqaruvi uchun yagona raqamli platforma.</p>
+        <h1>Bilim bilan<br><span>kelajak sari.</span></h1>
+        <p>
+          Har bir o‘quvchining salohiyatini ochish,
+          bilim va tarbiya orqali yangi imkoniyatlar yaratish.
+        </p>
+        <div class="hero-actions">
+          <a class="hero-button" href="#about">Maktab haqida</a>
+          <a class="hero-text-link" href="#portals">Platformaga kirish →</a>
+        </div>
       </div>
-      <div class="hero-symbol">33</div>
+
+      <div class="hero-caption">
+        <span>33-MAKTAB</span>
+        <span>TA’LIM · TARBIYA · KELAJAK</span>
+      </div>
     </section>
 
+    <!-- INTRO -->
+    <section class="intro-section" id="about">
+      <div class="intro-image">
+        <img
+          src="https://images.unsplash.com/photo-1509062522246-3755977927d7?auto=format&fit=crop&w=1100&q=85"
+          alt="Zamonaviy sinfxonada ta’lim jarayoni">
+        <div class="image-label">Bilim — kelajak poydevori</div>
+      </div>
+
+      <div class="intro-text">
+        <span class="section-kicker">BIZNING MAQSADIMIZ</span>
+        <h2>Har bir bola uchun<br>yangi imkoniyat.</h2>
+        <p>
+          33-o‘rta ta’lim maktabi — o‘quvchilarning bilim olishi,
+          ijodiy qobiliyatlarini rivojlantirishi va kelajak
+          maqsadlariga erishishi uchun ta’lim maskani.
+        </p>
+        <p>
+          Biz sifatli ta’lim, intizom, izlanish va zamonaviy
+          texnologiyalarni qadrlaymiz.
+        </p>
+        <a href="#education" class="dark-link">Ta’lim yo‘nalishlari →</a>
+      </div>
+    </section>
+
+    <!-- EDUCATION -->
+    <section class="education-section" id="education">
+      <div class="section-heading">
+        <span class="section-kicker">IMKONIYATLAR</span>
+        <h2>Ta’lim va rivojlanish</h2>
+        <p>Bilim olish va qobiliyatlarni rivojlantirish uchun muhim yo‘nalishlar.</p>
+      </div>
+
+      <div class="education-grid">
+        <article class="education-card">
+          <img src="https://images.unsplash.com/photo-1509228468518-180dd4864904?auto=format&fit=crop&w=800&q=85" alt="Matematika darsi">
+          <div><span>01</span><h3>Aniq fanlar</h3><p>Matematika, algebra va geometriya.</p></div>
+        </article>
+
+        <article class="education-card">
+          <img src="https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=800&q=85" alt="Kitob o‘qiyotgan o‘quvchi">
+          <div><span>02</span><h3>Til va adabiyot</h3><p>Ona tili, adabiyot va xorijiy tillar.</p></div>
+        </article>
+
+        <article class="education-card">
+          <img src="https://images.unsplash.com/photo-1532094349884-543bc11b234d?auto=format&fit=crop&w=800&q=85" alt="Ilmiy laboratoriya">
+          <div><span>03</span><h3>Tabiiy fanlar</h3><p>Biologiya va geografiya.</p></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- QUOTE BANNER -->
+    <section class="quote-banner">
+      <span>33-MAKTAB</span>
+      <h2>Bugungi bilim —<br>ertangi muvaffaqiyat.</h2>
+      <p>O‘rganing. Izlaning. Yuksaling.</p>
+    </section>
+
+    <!-- NEWS -->
+    <section class="news-section" id="news">
+      <div class="section-heading">
+        <span class="section-kicker">MAKTAB HAYOTI</span>
+        <h2>Yangiliklar va tadbirlar</h2>
+        <p>Maktabdagi voqealar, tadbirlar va ta’lim yangiliklari.</p>
+      </div>
+
+      <div class="news-grid">
+        <article class="news-card">
+          <img src="https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=900&q=85" alt="Ta’lim tadbiri">
+          <div class="news-body">
+            <span>MAKTAB HAYOTI</span>
+            <h3>Bilim va izlanish sari</h3>
+            <p>O‘quvchilar uchun yangi imkoniyatlar va ta’lim jarayoni.</p>
+          </div>
+        </article>
+
+        <article class="news-card">
+          <img src="https://images.unsplash.com/photo-1524178232363-1fb2b075b655?auto=format&fit=crop&w=900&q=85" alt="Dars jarayoni">
+          <div class="news-body">
+            <span>TA’LIM</span>
+            <h3>Zamonaviy darslar</h3>
+            <p>Bilim olishda yangi yondashuvlar va texnologiyalar.</p>
+          </div>
+        </article>
+
+        <article class="news-card">
+          <img src="https://images.unsplash.com/photo-1523580494863-6f3031224c94?auto=format&fit=crop&w=900&q=85" alt="O‘quvchilar tadbiri">
+          <div class="news-body">
+            <span>TADBIRLAR</span>
+            <h3>Faol maktab hayoti</h3>
+            <p>O‘quvchilarning ijodiy va jamoaviy faoliyati.</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- GALLERY -->
+    <section class="gallery-section" id="gallery">
+      <div class="section-heading">
+        <span class="section-kicker">FOTOLAVHALAR</span>
+        <h2>Maktab hayotidan lavhalar</h2>
+      </div>
+
+      <div class="gallery-grid">
+        <img src="https://images.unsplash.com/photo-1509062522246-3755977927d7?auto=format&fit=crop&w=900&q=85" alt="Sinfxona">
+        <img src="https://images.unsplash.com/photo-1503676260728-1c00da094a0b?auto=format&fit=crop&w=900&q=85" alt="O‘quvchilar">
+        <img src="https://images.unsplash.com/photo-1497633762265-9d179a990aa6?auto=format&fit=crop&w=900&q=85" alt="Kitoblar">
+        <img src="https://images.unsplash.com/photo-1529390079861-591de354faf5?auto=format&fit=crop&w=900&q=85" alt="Ta’lim jarayoni">
+      </div>
+    </section>
+
+    <!-- PORTALS -->
     <section class="portals" id="portals">
-      <h2>Platformaga kirish</h2>
+      <span class="section-kicker">ELEKTRON PLATFORMА</span>
+      <h2>Shaxsiy kabinet</h2>
       <p class="muted">O‘z bo‘limingizni tanlang</p>
 
       <div class="portal-grid">
@@ -42,10 +184,10 @@
           <small>Elektron jurnal va o‘quvchilar</small>
           <span class="portal-link">O‘qituvchi kabineti →</span>
         </button>
-
       </div>
     </section>
 
+    <!-- AUTH - APP.JS UCHUN SAQLANDI -->
     <section id="auth" class="auth-section hidden">
       <div class="auth-card">
         <button class="back" onclick="backHome()">← Orqaga</button>
@@ -60,11 +202,9 @@
           <label>Login
             <input name="username" autocomplete="username" required minlength="3">
           </label>
-
           <label>Parol
             <input name="password" type="password" autocomplete="current-password" required>
           </label>
-
           <div id="extraFields"></div>
           <button class="primary" type="submit">Davom etish</button>
           <p id="authMessage" class="message"></p>
@@ -75,7 +215,19 @@
     <section id="dashboard" class="hidden"></section>
   </main>
 
-  <footer>© 33-o‘rta ta’lim maktabi · Elektron ta’lim platformasi</footer>
+  <footer class="site-footer">
+    <div class="footer-main">
+      <div>
+        <b>33-O‘RTA TA’LIM MAKTABI</b>
+        <p>Bilim, tarbiya va kelajak sari.</p>
+      </div>
+      <a href="#homeHero">Yuqoriga ↑</a>
+    </div>
+    <div class="footer-bottom">
+      © 33-o‘rta ta’lim maktabi · Barcha huquqlar himoyalangan.
+    </div>
+  </footer>
+
   <script src="app.js"></script>
 </body>
 </html>
