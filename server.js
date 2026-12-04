@@ -1041,13 +1041,13 @@ app.post("/api/certificates/manual", auth, only("student", "teacher"), (req, res
       message: "Diplom tekshiruvga yuborildi",
       certificate
     });
-  } catch (error) {
-    console.error("CERTIFICATE SUBMIT ERROR:", error);
+} catch (error) {
+  console.error("CERTIFICATE SUBMIT ERROR:", error);
 
-    res.status(500).json({
-      error: "Diplom yuborishda xatolik"
-    });
-  }
+  res.status(400).json({
+    error: error.message || "Diplom yuborishda xatolik"
+  });
+}
 });
 
 // Diplomlar reytingi
