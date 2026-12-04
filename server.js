@@ -106,6 +106,7 @@ app.use(async (req, res, next) => {
 
   try {
     req.db = await loadDB();
+    certificates.ensureCertificates(req.db);
 
     const originalJson = res.json.bind(res);
 
@@ -841,6 +842,139 @@ app.delete("/api/admin/schedule/:id", auth, only("admin"), (req, res) => {
 
   res.json({ ok: true });
 });
+
+// ===============================
+// CERTIFICATES — DIPLOMS
+// ===============================
+
+// Foydalanuvchining diplomlari
+app.get("/api/certificates/me", auth, (req, res) => {
+  const db = req.db;
+
+  const result = certificates.getUserCertificates(
+    db,
+    req.user.id
+  );
+
+  res.json(result);
+});
+
+// Qo'lda diplom yuborish
+app.post("/api/certificates/manual", auth, only("student", "teacher"), (req, res) => {
+  try {
+    const { title, fileUrl, description } = req.body;
+
+    if (!title || !fileUrl) {
+      return res.status(400).json({
+        error: "Diplom nomi va fayl manzili kerak"
+      });
+    }
+
+    if (String(title).trim().length > 120) {
+      return res.status(400).json({
+        error: "Diplom nomi 120 belgidan oshmasin"
+      });
+    }
+
+    let parsedUrl;
+
+    try {
+      parsedUrl = new URL(String(fileUrl));
+    } catch {
+      return res.status(400).json({
+        error: "Fayl manzili noto'g'ri"
+      });
+    }
+
+    if (parsedUrl.protocol !== "https:") {
+      return res.status(400).json({
+        error: "Fayl manzili HTTPS bo'lishi kerak"
+      });
+    }
+
+    const certificate = certificates.submitManualCertificate(
+      req.db,
+      req.user,
+      {
+        title,
+        fileUrl: parsedUrl.href,
+        description
+      }
+    );
+
+    res.status(201).json({
+      ok: true,
+      message: "Diplom tekshiruvga yuborildi",
+      certificate
+    });
+  } catch (error) {
+    console.error("CERTIFICATE SUBMIT ERROR:", error);
+
+    res.status(500).json({
+      error: "Diplom yuborishda xatolik"
+    });
+  }
+});
+
+// Diplomlar reytingi
+app.get("/api/diploma-ranking", auth, (req, res) => {
+  const role = String(req.query.role || "student");
+
+  if (!["student", "teacher"].includes(role)) {
+    return res.status(400).json({
+      error: "Hisob turi noto'g'ri"
+    });
+  }
+
+  const ranking = certificates.getDiplomaRanking(
+    req.db,
+    role
+  );
+
+  res.json(ranking);
+});
+
+// Admin: tekshiruvdagi diplomlar
+app.get("/api/admin/certificates", auth, only("admin"), (req, res) => {
+  const result = certificates.getPendingCertificates(req.db);
+
+  res.json(result);
+});
+
+// Admin: diplomni tasdiqlash yoki rad etish
+app.patch("/api/admin/certificates/:id", auth, only("admin"), (req, res) => {
+  try {
+    const decision = String(req.body.status || "");
+    const note = String(req.body.note || "");
+
+    if (!["approved", "rejected"].includes(decision)) {
+      return res.status(400).json({
+        error: "Holat approved yoki rejected bo'lishi kerak"
+      });
+    }
+
+    const certificate = certificates.reviewManualCertificate(
+      req.db,
+      req.params.id,
+      req.user,
+      decision,
+      note
+    );
+
+    res.json({
+      ok: true,
+      message: decision === "approved"
+        ? "Diplom tasdiqlandi"
+        : "Diplom rad etildi",
+      certificate
+    });
+  } catch (error) {
+    res.status(400).json({
+      error: error.message || "Diplomni tekshirishda xatolik"
+    });
+  }
+});
+
 
 // ===============================
 // ADMIN USERS
