@@ -3,9 +3,7 @@ const $ = selector => document.querySelector(selector);
 
 const API = "/api";
 const SUBJECTS = [
-  "Algebra", "Geometriya", "Ona tili", "Adabiyot",
-  "Biologiya", "Iqtisodiyot", "Geografiya", "Chizmachilik",
-  "Rasm", "Ingliz tili", "Rus tili", "Matematika"
+ "Ingliz tili", "Rus tili", 
 ];
 
 const CLASSES = [];
