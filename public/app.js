@@ -1133,7 +1133,7 @@ async function renderDiplomas() {
 
       <form id="manualDiplomaForm" class="form-grid">
         <label>Diplom nomi
-          <input name="title" required maxlength="150"
+          <input name="title" required maxlength="120"
             placeholder="Masalan: Ingliz tili olimpiadasi">
         </label>
 
@@ -1323,7 +1323,7 @@ async function reviewCertificate(id, decision) {
   try {
     await api(`/admin/certificates/${id}`, {
       method: "PATCH",
-      body: JSON.stringify({ decision, note })
+      body: JSON.stringify({ status: decision, note })
     });
 
     alert(
