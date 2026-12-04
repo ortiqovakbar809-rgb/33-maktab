@@ -1,16 +1,18 @@
 
 const express = require("express");
-const fs = require("fs");
 const path = require("path");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 
 const app = express();
+
 const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET || "change-this-secret-before-deployment";
 const ADMIN_SETUP_KEY = process.env.ADMIN_SETUP_KEY;
 
-const DB_FILE = path.join(__dirname, "data.json");
+const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL;
+const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
+const DB_KEY = "33-maktab:database";
 
 app.use(express.json({ limit: "6mb" }));
 app.use(express.urlencoded({ extended: true }));
@@ -23,73 +25,187 @@ const SUBJECTS = [
 ];
 
 const CLASSES = [];
+
 for (let grade = 1; grade <= 11; grade++) {
   for (const group of ["A", "B", "V"]) {
     CLASSES.push(`${grade}-${group}`);
   }
 }
 
-function readDB() {
-  try {
-    if (!fs.existsSync(DB_FILE)) {
-      fs.writeFileSync(DB_FILE, JSON.stringify({
-        users: [], grades: [], schedules: [], classes: CLASSES
-      }, null, 2));
-    }
+// ===============================
+// UPSTASH DATABASE
+// ===============================
 
-    const db = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
-    db.users ||= [];
-    db.grades ||= [];
-    db.schedules ||= [];
-    db.classes ||= [...CLASSES];
-    return db;
-  } catch (error) {
-    console.error("DB error:", error);
-    return { users: [], grades: [], schedules: [], classes: [...CLASSES] };
+async function redisCommand(command) {
+  if (!UPSTASH_URL || !UPSTASH_TOKEN) {
+    throw new Error("Upstash URL yoki TOKEN sozlanmagan");
   }
+
+  const response = await fetch(UPSTASH_URL, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${UPSTASH_TOKEN}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(command)
+  });
+
+  const result = await response.json();
+
+  if (!response.ok || result.error) {
+    throw new Error(result.error || "Upstash bilan aloqa xatosi");
+  }
+
+  return result.result;
 }
 
-function writeDB(db) {
-  fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2));
+async function loadDB() {
+  const raw = await redisCommand(["GET", DB_KEY]);
+
+  if (!raw) {
+    return {
+      users: [],
+      grades: [],
+      schedules: [],
+      classes: [...CLASSES]
+    };
+  }
+
+  const db = typeof raw === "string" ? JSON.parse(raw) : raw;
+
+  db.users ||= [];
+  db.grades ||= [];
+  db.schedules ||= [];
+  db.classes ||= [...CLASSES];
+
+  return db;
 }
+
+async function saveDB(db) {
+  await redisCommand([
+    "SET",
+    DB_KEY,
+    JSON.stringify(db)
+  ]);
+}
+
+// Eski writeDB chaqiruvlari saqlanadi.
+// Haqiqiy saqlash res.json middleware orqali bajariladi.
+function writeDB() {}
+
+// Har bir API so‘rovida bazani yuklash
+app.use(async (req, res, next) => {
+  if (
+    !req.path.startsWith("/api/") ||
+    req.path === "/api/health" ||
+    req.path === "/api/options"
+  ) {
+    return next();
+  }
+
+  try {
+    req.db = await loadDB();
+
+    const originalJson = res.json.bind(res);
+
+    res.json = function (body) {
+      if (res.locals.dbSaving) return res;
+
+      res.locals.dbSaving = true;
+
+      saveDB(req.db)
+        .then(() => {
+          if (!res.headersSent) {
+            originalJson(body);
+          }
+        })
+        .catch(error => {
+          console.error("DATABASE SAVE ERROR:", error);
+
+          if (!res.headersSent) {
+            res.status(500);
+            originalJson({
+              error: "Ma'lumotni saqlashda xatolik"
+            });
+          }
+        });
+
+      return res;
+    };
+
+    next();
+  } catch (error) {
+    console.error("DATABASE LOAD ERROR:", error);
+
+    res.status(503).json({
+      error: "Ma'lumotlar bazasiga ulanib bo‘lmadi"
+    });
+  }
+});
+
+// ===============================
+// HELPERS
+// ===============================
 
 function publicUser(user) {
+  if (!user) return null;
+
   const { password, ...safe } = user;
   return safe;
 }
 
 function normalizeClass(value) {
-  const match = String(value || "").trim().toUpperCase().match(/^([1-9]|1[01])[- ]?([ABV])$/);
+  const match = String(value || "")
+    .trim()
+    .toUpperCase()
+    .match(/^([1-9]|1[01])[- ]?([ABV])$/);
+
   return match ? `${match[1]}-${match[2]}` : "";
 }
 
 function tokenFor(user) {
-  return jwt.sign({ id: user.id }, JWT_SECRET, { expiresIn: "30d" });
+  return jwt.sign(
+    { id: user.id },
+    JWT_SECRET,
+    { expiresIn: "30d" }
+  );
 }
 
 function auth(req, res, next) {
   const header = req.headers.authorization || "";
-  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  const token = header.startsWith("Bearer ")
+    ? header.slice(7)
+    : "";
 
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
-    const db = readDB();
+
+    const db = req.db;
     const user = db.users.find(item => item.id === decoded.id);
 
-    if (!user) return res.status(401).json({ error: "Hisob topilmadi" });
+    if (!user) {
+      return res.status(401).json({
+        error: "Hisob topilmadi"
+      });
+    }
 
     req.user = user;
     next();
-  } catch {
-    return res.status(401).json({ error: "Sessiya tugagan. Qayta kiring." });
+  } catch (error) {
+    return res.status(401).json({
+      error: "Sessiya tugagan. Qayta kiring."
+    });
   }
 }
 
 function only(...roles) {
   return (req, res, next) => {
     if (!roles.includes(req.user.role)) {
-      return res.status(403).json({ error: "Ruxsat berilmagan" });
+      return res.status(403).json({
+        error: "Ruxsat berilmagan"
+      });
     }
+
     next();
   };
 }
@@ -100,63 +216,111 @@ function today() {
 
 function averageFor(db, userId) {
   const rows = db.grades.filter(g => g.studentId === userId);
+
   if (!rows.length) return 0;
-  return rows.reduce((sum, g) => sum + Number(g.grade), 0) / rows.length;
+
+  return rows.reduce(
+    (sum, g) => sum + Number(g.grade),
+    0
+  ) / rows.length;
 }
 
 function teacherCanAccessClass(teacher, className) {
-  return !teacher.classes?.length || teacher.classes.includes(className);
+  return !teacher.classes?.length ||
+    teacher.classes.includes(className);
 }
 
+// ===============================
+// HEALTH
+// ===============================
+
 app.get("/api/health", (req, res) => {
-  res.json({ ok: true, app: "33-maktab" });
+  res.json({
+    ok: true,
+    app: "33-maktab"
+  });
 });
 
 app.get("/api/options", (req, res) => {
-  res.json({ subjects: SUBJECTS, classes: CLASSES });
+  res.json({
+    subjects: SUBJECTS,
+    classes: CLASSES
+  });
 });
 
+// ===============================
 // REGISTER
+// ===============================
+
 app.post("/api/register", async (req, res) => {
   try {
-    const db = readDB();
-    const { username, password, role, fullName, className, subject } = req.body;
+    const db = req.db;
+
+    const {
+      username,
+      password,
+      role,
+      fullName,
+      className,
+      subject
+    } = req.body;
 
     if (!["student", "teacher"].includes(role)) {
-      return res.status(400).json({ error: "Noto‘g‘ri hisob turi" });
+      return res.status(400).json({
+        error: "Noto‘g‘ri hisob turi"
+      });
     }
 
-    const cleanUsername = String(username || "").trim().toLowerCase();
+    const cleanUsername = String(username || "")
+      .trim()
+      .toLowerCase();
+
     const cleanName = String(fullName || "").trim();
 
     if (!/^[a-z0-9_.-]{3,30}$/.test(cleanUsername)) {
-      return res.status(400).json({ error: "Login 3–30 belgi bo‘lsin" });
+      return res.status(400).json({
+        error: "Login 3–30 belgi bo‘lsin"
+      });
     }
 
     if (String(password || "").length < 6) {
-      return res.status(400).json({ error: "Parol kamida 6 belgidan iborat bo‘lsin" });
+      return res.status(400).json({
+        error: "Parol kamida 6 belgidan iborat bo‘lsin"
+      });
     }
 
     if (cleanName.length < 3) {
-      return res.status(400).json({ error: "Ism-familiyani kiriting" });
+      return res.status(400).json({
+        error: "Ism-familiyani kiriting"
+      });
     }
 
     if (db.users.some(u => u.username === cleanUsername)) {
-      return res.status(409).json({ error: "Bu login band" });
+      return res.status(409).json({
+        error: "Bu login band"
+      });
     }
 
-    const normalized = role === "student" ? normalizeClass(className) : "";
+    const normalized = role === "student"
+      ? normalizeClass(className)
+      : "";
 
     if (role === "student" && !normalized) {
-      return res.status(400).json({ error: "Sinfni tanlang" });
+      return res.status(400).json({
+        error: "Sinfni tanlang"
+      });
     }
 
     if (role === "teacher" && !SUBJECTS.includes(subject)) {
-      return res.status(400).json({ error: "Fanni tanlang" });
+      return res.status(400).json({
+        error: "Fanni tanlang"
+      });
     }
 
     const user = {
-      id: "u_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8),
+      id: "u_" + Date.now() + "_" +
+        Math.random().toString(36).slice(2, 8),
+
       username: cleanUsername,
       password: await bcrypt.hash(password, 12),
       role,
@@ -170,59 +334,88 @@ app.post("/api/register", async (req, res) => {
     };
 
     db.users.push(user);
-    writeDB(db);
 
-    res.json({ token: tokenFor(user), user: publicUser(user) });
+    res.json({
+      token: tokenFor(user),
+      user: publicUser(user)
+    });
   } catch (error) {
     console.error(error);
-    res.status(500).json({ error: "Ro‘yxatdan o‘tishda xatolik" });
+
+    res.status(500).json({
+      error: "Ro‘yxatdan o‘tishda xatolik"
+    });
   }
 });
 
+// ===============================
 // LOGIN
-app.post("/api/login", async (req, res) => {
-  const db = readDB();
-  const username = String(req.body.username || "").trim().toLowerCase();
-  const user = db.users.find(u => u.username === username);
+// ===============================
 
-  if (!user || !(await bcrypt.compare(String(req.body.password || ""), user.password))) {
-    return res.status(401).json({ error: "Login yoki parol noto‘g‘ri" });
+app.post("/api/login", async (req, res) => {
+  const db = req.db;
+
+  const username = String(req.body.username || "")
+    .trim()
+    .toLowerCase();
+
+  const user = db.users.find(
+    u => u.username === username
+  );
+
+  if (
+    !user ||
+    !(await bcrypt.compare(
+      String(req.body.password || ""),
+      user.password
+    ))
+  ) {
+    return res.status(401).json({
+      error: "Login yoki parol noto‘g‘ri"
+    });
   }
 
   if (req.body.role && req.body.role !== user.role) {
-    return res.status(403).json({ error: "Bu hisob boshqa bo‘limga tegishli" });
+    return res.status(403).json({
+      error: "Bu hisob boshqa bo‘limga tegishli"
+    });
   }
 
   user.lastSeen = Date.now();
-  writeDB(db);
 
-  res.json({ token: tokenFor(user), user: publicUser(user) });
+  res.json({
+    token: tokenFor(user),
+    user: publicUser(user)
+  });
 });
 
+// ===============================
+// CURRENT USER
+// ===============================
+
 app.get("/api/me", auth, (req, res) => {
-  const db = readDB();
-  const user = db.users.find(u => u.id === req.user.id);
-  user.lastSeen = Date.now();
-  writeDB(db);
-  res.json(publicUser(user));
+  req.user.lastSeen = Date.now();
+  res.json(publicUser(req.user));
 });
 
 app.post("/api/heartbeat", auth, (req, res) => {
-  const db = readDB();
-  const user = db.users.find(u => u.id === req.user.id);
-  user.lastSeen = Date.now();
-  writeDB(db);
+  req.user.lastSeen = Date.now();
   res.json({ ok: true });
 });
 
+// ===============================
 // PROFILE
+// ===============================
+
 app.patch("/api/profile", auth, (req, res) => {
-  const db = readDB();
-  const user = db.users.find(u => u.id === req.user.id);
+  const user = req.user;
+
   const fullName = String(req.body.fullName || "").trim();
 
   if (fullName.length < 3) {
-    return res.status(400).json({ error: "Ism-familiya noto‘g‘ri" });
+    return res.status(400).json({
+      error: "Ism-familiya noto‘g‘ri"
+    });
   }
 
   user.fullName = fullName;
@@ -230,98 +423,166 @@ app.patch("/api/profile", auth, (req, res) => {
   if (req.body.avatar !== undefined) {
     const avatar = String(req.body.avatar || "");
 
-    if (avatar && !/^data:image\/(png|jpeg|jpg|webp);base64,/.test(avatar)) {
-      return res.status(400).json({ error: "Faqat rasm yuklash mumkin" });
+    if (
+      avatar &&
+      !/^data:image\/(png|jpeg|jpg|webp);base64,/.test(avatar)
+    ) {
+      return res.status(400).json({
+        error: "Faqat rasm yuklash mumkin"
+      });
     }
 
     if (avatar.length > 4 * 1024 * 1024) {
-      return res.status(400).json({ error: "Rasm hajmi juda katta" });
+      return res.status(400).json({
+        error: "Rasm hajmi juda katta"
+      });
     }
 
     user.avatar = avatar;
   }
 
-  writeDB(db);
   res.json(publicUser(user));
 });
 
 app.post("/api/change-password", auth, async (req, res) => {
-  const db = readDB();
-  const user = db.users.find(u => u.id === req.user.id);
+  const user = req.user;
+
   const { oldPassword, newPassword } = req.body;
 
-  if (!(await bcrypt.compare(String(oldPassword || ""), user.password))) {
-    return res.status(400).json({ error: "Eski parol noto‘g‘ri" });
+  if (
+    !(await bcrypt.compare(
+      String(oldPassword || ""),
+      user.password
+    ))
+  ) {
+    return res.status(400).json({
+      error: "Eski parol noto‘g‘ri"
+    });
   }
 
   if (String(newPassword || "").length < 8) {
-    return res.status(400).json({ error: "Yangi parol kamida 8 belgi bo‘lsin" });
+    return res.status(400).json({
+      error: "Yangi parol kamida 8 belgi bo‘lsin"
+    });
   }
 
   user.password = await bcrypt.hash(newPassword, 12);
-  writeDB(db);
-  res.json({ ok: true, message: "Parol almashtirildi" });
+
+  res.json({
+    ok: true,
+    message: "Parol almashtirildi"
+  });
 });
 
+// ===============================
 // STUDENTS
+// ===============================
+
 app.get("/api/students", auth, only("teacher", "admin"), (req, res) => {
-  const db = readDB();
-  let students = db.users.filter(u => u.role === "student");
+  const db = req.db;
+
+  let students = db.users.filter(
+    u => u.role === "student"
+  );
 
   if (req.user.role === "teacher" && req.user.classes?.length) {
-    students = students.filter(s => req.user.classes.includes(s.className));
+    students = students.filter(
+      s => req.user.classes.includes(s.className)
+    );
   }
 
   res.json(students.map(publicUser));
 });
 
+// ===============================
 // GRADES
+// ===============================
+
 app.get("/api/grades", auth, (req, res) => {
-  const db = readDB();
+  const db = req.db;
+
   let rows = db.grades;
 
   if (req.user.role === "student") {
-    rows = rows.filter(g => g.studentId === req.user.id);
+    rows = rows.filter(
+      g => g.studentId === req.user.id
+    );
   } else if (req.user.role === "teacher") {
-    rows = rows.filter(g => g.teacherId === req.user.id);
+    rows = rows.filter(
+      g => g.teacherId === req.user.id
+    );
   }
 
-  rows.sort((a, b) => new Date(b.date) - new Date(a.date));
+  rows.sort(
+    (a, b) => new Date(b.date) - new Date(a.date)
+  );
+
   res.json(rows);
 });
 
 app.post("/api/grades", auth, only("teacher", "admin"), (req, res) => {
-  const db = readDB();
-  const { studentId, subject, grade, date, comment } = req.body;
-  const student = db.users.find(u => u.id === studentId && u.role === "student");
+  const db = req.db;
+
+  const {
+    studentId,
+    subject,
+    grade,
+    date,
+    comment
+  } = req.body;
+
+  const student = db.users.find(
+    u => u.id === studentId && u.role === "student"
+  );
+
   const value = Number(grade);
 
-  if (!student) return res.status(404).json({ error: "O‘quvchi topilmadi" });
+  if (!student) {
+    return res.status(404).json({
+      error: "O‘quvchi topilmadi"
+    });
+  }
+
   if (!Number.isInteger(value) || value < 1 || value > 5) {
-    return res.status(400).json({ error: "Baho 1 dan 5 gacha bo‘lsin" });
+    return res.status(400).json({
+      error: "Baho 1 dan 5 gacha bo‘lsin"
+    });
   }
 
   if (!SUBJECTS.includes(subject)) {
-    return res.status(400).json({ error: "Fanni tanlang" });
+    return res.status(400).json({
+      error: "Fanni tanlang"
+    });
   }
 
   if (req.user.role === "teacher") {
     if (!teacherCanAccessClass(req.user, student.className)) {
-      return res.status(403).json({ error: "Bu sinf sizga biriktirilmagan" });
+      return res.status(403).json({
+        error: "Bu sinf sizga biriktirilmagan"
+      });
     }
+
     if (req.user.subject && req.user.subject !== subject) {
-      return res.status(403).json({ error: "Siz faqat o‘z faningizdan baho qo‘ya olasiz" });
+      return res.status(403).json({
+        error: "Siz faqat o‘z faningizdan baho qo‘ya olasiz"
+      });
     }
   }
 
   const row = {
-    id: "g_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7),
+    id: "g_" + Date.now() + "_" +
+      Math.random().toString(36).slice(2, 7),
+
     studentId: student.id,
     studentName: student.fullName,
     className: student.className,
     subject,
     grade: value,
-    date: /^\d{4}-\d{2}-\d{2}$/.test(String(date || "")) ? date : today(),
+
+    date: /^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))
+      ? date
+      : today(),
+
     comment: String(comment || "").slice(0, 300),
     teacherId: req.user.id,
     teacherName: req.user.fullName,
@@ -329,46 +590,86 @@ app.post("/api/grades", auth, only("teacher", "admin"), (req, res) => {
   };
 
   db.grades.push(row);
-  writeDB(db);
+
   res.json(row);
 });
 
+// ===============================
 // GRADE STATISTICS
+// ===============================
+
 app.get("/api/grade-stats", auth, (req, res) => {
-  const db = readDB();
-  let className = req.query.className || req.user.className || "";
+  const db = req.db;
 
-  if (req.user.role === "student") className = req.user.className;
+  let className = req.query.className ||
+    req.user.className ||
+    "";
 
-  if (req.user.role === "teacher" && className &&
-      !teacherCanAccessClass(req.user, className)) {
-    return res.status(403).json({ error: "Bu sinf sizga biriktirilmagan" });
+  if (req.user.role === "student") {
+    className = req.user.className;
   }
 
-  const rows = db.grades.filter(g => g.className === className);
-  const stats = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  if (
+    req.user.role === "teacher" &&
+    className &&
+    !teacherCanAccessClass(req.user, className)
+  ) {
+    return res.status(403).json({
+      error: "Bu sinf sizga biriktirilmagan"
+    });
+  }
+
+  const rows = db.grades.filter(
+    g => g.className === className
+  );
+
+  const stats = {
+    1: 0,
+    2: 0,
+    3: 0,
+    4: 0,
+    5: 0
+  };
 
   rows.forEach(g => stats[g.grade]++);
+
   const total = rows.length;
+
   const average = total
     ? rows.reduce((sum, g) => sum + g.grade, 0) / total
     : 0;
 
-  res.json({ className, stats, total, average: Number(average.toFixed(2)) });
+  res.json({
+    className,
+    stats,
+    total,
+    average: Number(average.toFixed(2))
+  });
 });
 
+// ===============================
 // RANKING
-app.get("/api/ranking", auth, (req, res) => {
-  const db = readDB();
-  const scope = req.query.scope === "global" ? "global" : "class";
+// ===============================
 
-  let students = db.users.filter(u => u.role === "student");
+app.get("/api/ranking", auth, (req, res) => {
+  const db = req.db;
+
+  const scope = req.query.scope === "global"
+    ? "global"
+    : "class";
+
+  let students = db.users.filter(
+    u => u.role === "student"
+  );
 
   if (scope === "class") {
     const className = req.user.role === "student"
       ? req.user.className
       : String(req.query.className || "");
-    students = students.filter(s => s.className === className);
+
+    students = students.filter(
+      s => s.className === className
+    );
   }
 
   const result = students.map(s => ({
@@ -377,62 +678,131 @@ app.get("/api/ranking", auth, (req, res) => {
     name: s.fullName,
     className: s.className,
     avatar: s.avatar,
-    average: Number(averageFor(db, s.id).toFixed(2)),
-    gradeCount: db.grades.filter(g => g.studentId === s.id).length,
+
+    average: Number(
+      averageFor(db, s.id).toFixed(2)
+    ),
+
+    gradeCount: db.grades.filter(
+      g => g.studentId === s.id
+    ).length,
+
     isMe: s.id === req.user.id
   }));
 
-  result.sort((a, b) => b.average - a.average || b.gradeCount - a.gradeCount);
+  result.sort(
+    (a, b) =>
+      b.average - a.average ||
+      b.gradeCount - a.gradeCount
+  );
 
-  result.forEach((item, index) => item.position = index + 1);
+  result.forEach(
+    (item, index) => item.position = index + 1
+  );
+
   res.json(result);
 });
 
+// ===============================
 // CLASSES
+// ===============================
+
 app.get("/api/classes", auth, (req, res) => {
-  const db = readDB();
+  const db = req.db;
+
   let classes = [...new Set([
     ...CLASSES,
-    ...db.classes.map(c => typeof c === "string" ? c : c.name),
-    ...db.users.filter(u => u.role === "student").map(u => u.className)
+
+    ...db.classes.map(c =>
+      typeof c === "string" ? c : c.name
+    ),
+
+    ...db.users
+      .filter(u => u.role === "student")
+      .map(u => u.className)
+
   ].filter(Boolean))];
 
   if (req.user.role === "teacher" && req.user.classes?.length) {
-    classes = classes.filter(c => req.user.classes.includes(c));
+    classes = classes.filter(
+      c => req.user.classes.includes(c)
+    );
   }
 
-  res.json(classes.sort((a, b) => a.localeCompare(b, "uz", { numeric: true })));
+  res.json(
+    classes.sort(
+      (a, b) => a.localeCompare(
+        b,
+        "uz",
+        { numeric: true }
+      )
+    )
+  );
 });
 
+// ===============================
 // TIMETABLE
+// ===============================
+
 app.get("/api/schedule", auth, (req, res) => {
-  const db = readDB();
+  const db = req.db;
+
   let rows = db.schedules;
 
   if (req.user.role === "student") {
-    rows = rows.filter(s => s.className === req.user.className);
+    rows = rows.filter(
+      s => s.className === req.user.className
+    );
   } else if (req.user.role === "teacher") {
-    rows = rows.filter(s => s.teacherId === req.user.id);
+    rows = rows.filter(
+      s => s.teacherId === req.user.id
+    );
   }
 
-  rows.sort((a, b) => a.day - b.day || a.lesson - b.lesson);
+  rows.sort(
+    (a, b) => a.day - b.day || a.lesson - b.lesson
+  );
+
   res.json(rows);
 });
 
 app.post("/api/admin/schedule", auth, only("admin"), (req, res) => {
-  const db = readDB();
-  const { className, teacherId, subject, day, lesson, room, start, end } = req.body;
+  const db = req.db;
+
+  const {
+    className,
+    teacherId,
+    subject,
+    day,
+    lesson,
+    room,
+    start,
+    end
+  } = req.body;
 
   const normalized = normalizeClass(className);
-  const teacher = db.users.find(u => u.id === teacherId && u.role === "teacher");
+
+  const teacher = db.users.find(
+    u => u.id === teacherId && u.role === "teacher"
+  );
 
   if (!normalized || !teacher || !SUBJECTS.includes(subject)) {
-    return res.status(400).json({ error: "Jadval ma’lumotlarini tekshiring" });
+    return res.status(400).json({
+      error: "Jadval ma’lumotlarini tekshiring"
+    });
   }
 
-  if (!Number.isInteger(Number(day)) || Number(day) < 1 || Number(day) > 6 ||
-      !Number.isInteger(Number(lesson)) || Number(lesson) < 1 || Number(lesson) > 10) {
-    return res.status(400).json({ error: "Kun yoki dars raqami noto‘g‘ri" });
+  if (
+    !Number.isInteger(Number(day)) ||
+    Number(day) < 1 ||
+    Number(day) > 6 ||
+    !Number.isInteger(Number(lesson)) ||
+    Number(lesson) < 1 ||
+    Number(lesson) > 10
+  ) {
+    return res.status(400).json({
+      error: "Kun yoki dars raqami noto‘g‘ri"
+    });
   }
 
   const row = {
@@ -449,29 +819,48 @@ app.post("/api/admin/schedule", auth, only("admin"), (req, res) => {
   };
 
   db.schedules.push(row);
-  if (!teacher.classes.includes(normalized)) teacher.classes.push(normalized);
-  writeDB(db);
+
+  if (!Array.isArray(teacher.classes)) {
+    teacher.classes = [];
+  }
+
+  if (!teacher.classes.includes(normalized)) {
+    teacher.classes.push(normalized);
+  }
+
   res.json(row);
 });
 
 app.delete("/api/admin/schedule/:id", auth, only("admin"), (req, res) => {
-  const db = readDB();
-  db.schedules = db.schedules.filter(s => s.id !== req.params.id);
-  writeDB(db);
+  const db = req.db;
+
+  db.schedules = db.schedules.filter(
+    s => s.id !== req.params.id
+  );
+
   res.json({ ok: true });
 });
 
+// ===============================
 // ADMIN USERS
+// ===============================
+
 app.get("/api/admin/users", auth, only("admin"), (req, res) => {
-  const db = readDB();
-  res.json(db.users.map(publicUser));
+  res.json(req.db.users.map(publicUser));
 });
 
 app.patch("/api/admin/users/:id", auth, only("admin"), (req, res) => {
-  const db = readDB();
-  const user = db.users.find(u => u.id === req.params.id);
+  const db = req.db;
 
-  if (!user) return res.status(404).json({ error: "Foydalanuvchi topilmadi" });
+  const user = db.users.find(
+    u => u.id === req.params.id
+  );
+
+  if (!user) {
+    return res.status(404).json({
+      error: "Foydalanuvchi topilmadi"
+    });
+  }
 
   if (req.body.fullName !== undefined) {
     user.fullName = String(req.body.fullName).trim();
@@ -480,8 +869,11 @@ app.patch("/api/admin/users/:id", auth, only("admin"), (req, res) => {
   if (user.role === "teacher") {
     if (req.body.subject !== undefined) {
       if (!SUBJECTS.includes(req.body.subject)) {
-        return res.status(400).json({ error: "Fan noto‘g‘ri" });
+        return res.status(400).json({
+          error: "Fan noto‘g‘ri"
+        });
       }
+
       user.subject = req.body.subject;
     }
 
@@ -489,49 +881,92 @@ app.patch("/api/admin/users/:id", auth, only("admin"), (req, res) => {
       const classes = Array.isArray(req.body.classes)
         ? req.body.classes
         : String(req.body.classes).split(",");
-      user.classes = [...new Set(classes.map(normalizeClass).filter(Boolean))];
+
+      user.classes = [
+        ...new Set(
+          classes.map(normalizeClass).filter(Boolean)
+        )
+      ];
     }
   }
 
-  if (user.role === "student" && req.body.className !== undefined) {
+  if (
+    user.role === "student" &&
+    req.body.className !== undefined
+  ) {
     const normalized = normalizeClass(req.body.className);
-    if (!normalized) return res.status(400).json({ error: "Sinf noto‘g‘ri" });
+
+    if (!normalized) {
+      return res.status(400).json({
+        error: "Sinf noto‘g‘ri"
+      });
+    }
+
     user.className = normalized;
   }
 
-  writeDB(db);
   res.json(publicUser(user));
 });
 
 app.delete("/api/admin/users/:id", auth, only("admin"), (req, res) => {
   if (req.params.id === req.user.id) {
-    return res.status(400).json({ error: "O‘zingizni o‘chira olmaysiz" });
+    return res.status(400).json({
+      error: "O‘zingizni o‘chira olmaysiz"
+    });
   }
 
-  const db = readDB();
-  db.users = db.users.filter(u => u.id !== req.params.id);
-  db.grades = db.grades.filter(g => g.studentId !== req.params.id);
-  db.schedules = db.schedules.filter(s => s.teacherId !== req.params.id);
-  writeDB(db);
+  const db = req.db;
+
+  db.users = db.users.filter(
+    u => u.id !== req.params.id
+  );
+
+  db.grades = db.grades.filter(
+    g => g.studentId !== req.params.id
+  );
+
+  db.schedules = db.schedules.filter(
+    s => s.teacherId !== req.params.id
+  );
+
   res.json({ ok: true });
 });
 
-// ADMIN SETUP - only once
+// ===============================
+// CREATE ADMIN - ONLY ONCE
+// ===============================
+
 app.post("/api/setup-admin", async (req, res) => {
-  if (!ADMIN_SETUP_KEY || req.body.setupKey !== ADMIN_SETUP_KEY) {
-    return res.status(403).json({ error: "Setup kaliti noto‘g‘ri" });
+  if (
+    !ADMIN_SETUP_KEY ||
+    req.body.setupKey !== ADMIN_SETUP_KEY
+  ) {
+    return res.status(403).json({
+      error: "Setup kaliti noto‘g‘ri"
+    });
   }
 
-  const db = readDB();
+  const db = req.db;
+
   if (db.users.some(u => u.role === "admin")) {
-    return res.status(409).json({ error: "Admin allaqachon mavjud" });
+    return res.status(409).json({
+      error: "Admin allaqachon mavjud"
+    });
   }
 
-  const username = String(req.body.username || "").trim().toLowerCase();
+  const username = String(req.body.username || "")
+    .trim()
+    .toLowerCase();
+
   const password = String(req.body.password || "");
 
-  if (!/^[a-z0-9_.-]{3,30}$/.test(username) || password.length < 8) {
-    return res.status(400).json({ error: "Login yoki parol talabga mos emas" });
+  if (
+    !/^[a-z0-9_.-]{3,30}$/.test(username) ||
+    password.length < 8
+  ) {
+    return res.status(400).json({
+      error: "Login yoki parol talabga mos emas"
+    });
   }
 
   const user = {
@@ -539,7 +974,9 @@ app.post("/api/setup-admin", async (req, res) => {
     username,
     password: await bcrypt.hash(password, 12),
     role: "admin",
-    fullName: String(req.body.fullName || "Maktab administratori"),
+    fullName: String(
+      req.body.fullName || "Maktab administratori"
+    ),
     avatar: "",
     classes: [],
     createdAt: new Date().toISOString(),
@@ -547,15 +984,32 @@ app.post("/api/setup-admin", async (req, res) => {
   };
 
   db.users.push(user);
-  writeDB(db);
-  res.json({ ok: true, message: "Admin yaratildi. Endi kirishingiz mumkin." });
+
+  res.json({
+    ok: true,
+    message: "Admin yaratildi. Endi kirishingiz mumkin."
+  });
 });
 
+// ===============================
 // SAFE STATIC FALLBACK
+// ===============================
+
 app.use((req, res) => {
-  if (req.method !== "GET") return res.status(404).json({ error: "API topilmadi" });
-  res.sendFile(path.join(__dirname, "public", "index.html"));
+  if (req.method !== "GET") {
+    return res.status(404).json({
+      error: "API topilmadi"
+    });
+  }
+
+  res.sendFile(
+    path.join(__dirname, "public", "index.html")
+  );
 });
+
+// ===============================
+// START
+// ===============================
 
 app.listen(PORT, () => {
   console.log(`33-maktab server: http://localhost:${PORT}`);
