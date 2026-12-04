@@ -858,12 +858,12 @@ app.get("/api/tests/catalog", auth, only("student"), (req, res) => {
     });
   }
 
-  res.json({
-    grade,
-    subjects: SUBJECTS,
-    questionCount: 2,
-    passScore: 80
-  });
+res.json({
+  grade,
+  subjects: testEngine.SUBJECTS,
+  questionCount: testEngine.QUESTIONS_PER_TEST,
+  passScore: testEngine.PASS_PERCENT
+});
 });
 
 app.post("/api/tests/start", auth, only("student"), (req, res) => {
@@ -877,7 +877,7 @@ app.post("/api/tests/start", auth, only("student"), (req, res) => {
       });
     }
 
-    if (!SUBJECTS.includes(subject)) {
+    if (!testEngine.SUBJECTS.includes(subject)) {
       return res.status(400).json({
         error: "Fan topilmadi"
       });
