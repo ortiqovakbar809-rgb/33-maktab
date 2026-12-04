@@ -1,0 +1,81 @@
+
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#2875d7">
+  <title>33-maktab | Elektron ta’lim platformasi</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">33 <span>-o‘rta ta’lim maktabi </span></a>
+    <span class="top-caption">Elektron ta’lim platformasi</span>
+  </header>
+
+  <main id="app">
+    <section class="hero" id="homeHero">
+      <div>
+        <span class="eyebrow">33-O‘RTA TA’LIM MAKTABI</span>
+        <h1>Bilim sari<br><span>yangi qadam.</span></h1>
+        <p>O‘quvchilar, o‘qituvchilar va maktab boshqaruvi uchun yagona raqamli platforma.</p>
+      </div>
+      <div class="hero-symbol">33</div>
+    </section>
+
+    <section class="portals" id="portals">
+      <h2>Platformaga kirish</h2>
+      <p class="muted">O‘z bo‘limingizni tanlang</p>
+
+      <div class="portal-grid">
+        <button class="portal" onclick="openAuth('student')">
+          <span class="portal-icon">🎓</span>
+          <b>O‘quvchi</b>
+          <small>Baholar, reyting va dars jadvali</small>
+          <span class="portal-link">O‘quvchi kabineti →</span>
+        </button>
+
+        <button class="portal" onclick="openAuth('teacher')">
+          <span class="portal-icon">📚</span>
+          <b>O‘qituvchi</b>
+          <small>Elektron jurnal va o‘quvchilar</small>
+          <span class="portal-link">O‘qituvchi kabineti →</span>
+        </button>
+
+      </div>
+    </section>
+
+    <section id="auth" class="auth-section hidden">
+      <div class="auth-card">
+        <button class="back" onclick="backHome()">← Orqaga</button>
+        <h2 id="authTitle">Kirish</h2>
+
+        <div class="tabs" id="tabs">
+          <button class="active" type="button" onclick="setMode('login')">Kirish</button>
+          <button type="button" onclick="setMode('register')">Ro‘yxatdan o‘tish</button>
+        </div>
+
+        <form id="authForm">
+          <label>Login
+            <input name="username" autocomplete="username" required minlength="3">
+          </label>
+
+          <label>Parol
+            <input name="password" type="password" autocomplete="current-password" required>
+          </label>
+
+          <div id="extraFields"></div>
+          <button class="primary" type="submit">Davom etish</button>
+          <p id="authMessage" class="message"></p>
+        </form>
+      </div>
+    </section>
+
+    <section id="dashboard" class="hidden"></section>
+  </main>
+
+  <footer>© 33-o‘rta ta’lim maktabi · Elektron ta’lim platformasi</footer>
+  <script src="app.js"></script>
+</body>
+</html>
