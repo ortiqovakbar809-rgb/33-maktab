@@ -1,5 +1,6 @@
 
 const crypto = require("crypto");
+const grade1Reading = require("./grade-1-reading");
 
 const BANK_VERSION = "v2";
 const QUESTION_COUNT = 20;
