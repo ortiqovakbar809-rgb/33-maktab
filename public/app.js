@@ -271,18 +271,19 @@ async function loadDashboard() {
 }
 
 function navigationItems(role) {
-  if (role === "student") {
-    return [
-      ["home", "🏠", "Bosh sahifa"],
-      ["grades", "📊", "Baholarim"],
-      ["ranking", "🏆", "Reyting"],
-      ["diplomas", "🎓", "Diplomlarim"],
-      ["diploma-ranking", "🏅", "Diplom reytingi"],
-      ["schedule", "📅", "Dars jadvali"],
-      ["profile", "👤", "Profil"],
-      ["security", "🔐", "Xavfsizlik"]
-    ];
-  }
+ if (role === "student") {
+  return [
+    ["home", "🏠", "Bosh sahifa"],
+    ["tests", "📝", "Test topshirish"],
+    ["grades", "📊", "Baholarim"],
+    ["ranking", "🏆", "Reyting"],
+    ["diplomas", "🎓", "Diplomlarim"],
+    ["diploma-ranking", "🏅", "Diplom reytingi"],
+    ["schedule", "📅", "Dars jadvali"],
+    ["profile", "👤", "Profil"],
+    ["security", "🔐", "Xavfsizlik"]
+  ];
+}
 
   if (role === "teacher") {
     return [
@@ -383,6 +384,9 @@ async function renderSection(section) {
 
   try {
     switch (section) {
+      case "tests":
+  await renderTests();
+  break;
         case "diplomas":
   await renderDiplomas();
   break;
@@ -1104,6 +1108,252 @@ async function deleteSchedule(id) {
     alert(error.message);
   }
 }
+
+// TEST TOPSHIRISH
+
+let activeTestAttempt = null;
+
+async function renderTests() {
+  const area = $("#contentArea");
+
+  if (currentUser.role !== "student") {
+    area.innerHTML = emptyState("Test bo‘limi faqat o‘quvchilar uchun.");
+    return;
+  }
+
+  const catalog = await api("/tests/catalog");
+
+  const grade = Number(
+    catalog.grade ||
+    String(currentUser.className || "").match(/^\d+/)?.[0]
+  );
+
+  const subjects = Array.isArray(catalog.subjects)
+    ? catalog.subjects
+    : ["Rus tili", "Ingliz tili"];
+
+  activeTestAttempt = null;
+
+  area.innerHTML = `
+    ${pageHeading("Test topshirish", "Bilimingizni sinab ko‘ring va diplom oling")}
+
+    <div class="welcome-card">
+      <div>
+        <span>33-MAKTAB · BILIM SINOVI</span>
+        <h2>${grade}-sinf testlari</h2>
+        <p>Har bir testda ${Number(catalog.questionCount) || 20} ta savol mavjud.</p>
+      </div>
+      <div class="welcome-graphic">📝</div>
+    </div>
+
+    <div class="stats-grid">
+      ${statCard("📚", "Sinfingiz", grade, "Test darajasi")}
+      ${statCard("❓", "Savollar", catalog.questionCount || 20, "Har bir testda")}
+      ${statCard("🎯", "O‘tish bali", (catalog.passScore || 80) + "%", "Minimal natija")}
+    </div>
+
+    <div class="panel">
+      <h2>Fanni tanlang</h2>
+      <p class="muted">Testni boshlash uchun fan ustiga bosing.</p>
+
+      <div class="admin-actions">
+        ${subjects.map(subject => `
+          <button class="primary"
+            onclick="startSchoolTest('${escapeHTML(subject)}')">
+            📝 ${escapeHTML(subject)}
+          </button>
+        `).join("")}
+      </div>
+
+      <p id="testMessage" class="message"></p>
+    </div>
+  `;
+}
+
+async function startSchoolTest(subject) {
+  const area = $("#contentArea");
+  const message = $("#testMessage");
+
+  try {
+    const result = await api("/tests/start", {
+      method: "POST",
+      body: JSON.stringify({ subject })
+    });
+
+    activeTestAttempt = result;
+
+    const questions = Array.isArray(result.questions)
+      ? result.questions
+      : [];
+
+    if (!questions.length) {
+      throw new Error("Test savollari topilmadi.");
+    }
+
+    const attemptId = result.id || result.attemptId;
+
+    if (!attemptId) {
+      throw new Error("Test identifikatori topilmadi.");
+    }
+
+    area.innerHTML = `
+      ${pageHeading(result.title || subject, "Savollarga diqqat bilan javob bering")}
+
+      <div class="panel">
+        <div class="panel-title">
+          <h2>${escapeHTML(subject)}</h2>
+          <span class="pill">${questions.length} ta savol</span>
+        </div>
+
+        <form id="schoolTestForm">
+          ${questions.map((question, index) => {
+            const questionText = question.text || question.q || "";
+            const options = question.options || question.a || [];
+
+            return `
+              <div class="test-question">
+                <h3>${index + 1}. ${escapeHTML(questionText)}</h3>
+
+                <div class="test-options">
+                  ${options.map((option, optionIndex) => {
+                    const optionText = typeof option === "object"
+                      ? option.text || option.value || option.label || ""
+                      : option;
+
+                    return `
+                      <label class="test-option">
+                        <input
+                          type="radio"
+                          name="question-${escapeHTML(question.id)}"
+                          value="${optionIndex}"
+                          required
+                        >
+                        <span>${escapeHTML(optionText)}</span>
+                      </label>
+                    `;
+                  }).join("")}
+                </div>
+              </div>
+            `;
+          }).join("")}
+
+          <button class="primary" type="submit">
+            ✓ Testni yakunlash
+          </button>
+        </form>
+
+        <p id="testSubmitMessage" class="message"></p>
+      </div>
+    `;
+
+    $("#schoolTestForm").addEventListener("submit", event => {
+      submitSchoolTest(event, attemptId, questions);
+    });
+
+  } catch (error) {
+    if ($("#testMessage")) {
+      showMessage($("#testMessage"), error.message, true);
+    } else {
+      area.innerHTML = `
+        <div class="panel error-panel">
+          <h2>Testni boshlashda xatolik</h2>
+          <p>${escapeHTML(error.message)}</p>
+          <button class="primary" onclick="renderTests()">Qayta urinish</button>
+        </div>
+      `;
+    }
+  }
+}
+
+async function submitSchoolTest(event, attemptId, questions) {
+  event.preventDefault();
+
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  const message = $("#testSubmitMessage");
+
+  const answers = [];
+
+  for (const question of questions) {
+    const selected = form.querySelector(
+      `input[name="question-${CSS.escape(String(question.id))}"]:checked`
+    );
+
+    if (!selected) {
+      showMessage(message, "Barcha savollarga javob bering.", true);
+      return;
+    }
+
+    answers.push({
+      questionId: question.id,
+      answerIndex: Number(selected.value)
+    });
+  }
+
+  button.disabled = true;
+  button.textContent = "Natija hisoblanmoqda...";
+
+  try {
+    const response = await api("/tests/submit", {
+      method: "POST",
+      body: JSON.stringify({
+        attemptId,
+        answers
+      })
+    });
+
+    const result = response.result || {};
+    const diploma = response.diploma;
+
+    const score = Number(result.score || 0);
+    const passed = Boolean(result.passed);
+
+    $("#contentArea").innerHTML = `
+      ${pageHeading("Test natijasi", "Test muvaffaqiyatli yakunlandi")}
+
+      <div class="panel">
+        <div class="security-icon">${passed ? "🏆" : "📚"}</div>
+
+        <h2>${passed ? "Tabriklaymiz!" : "Yana mashq qiling!"}</h2>
+
+        <div class="stats-grid">
+          ${statCard("🎯", "Natijangiz", score + "%", "To‘plangan foiz")}
+          ${statCard("✅", "To‘g‘ri javoblar", result.correct ?? 0, "Ta savol")}
+          ${statCard("❓", "Jami savollar", result.total ?? questions.length, "Ta savol")}
+        </div>
+
+        <p class="message">
+          ${passed
+            ? "Siz testdan muvaffaqiyatli o‘tdingiz."
+            : "O‘tish uchun kamida 80% natija kerak. Keyingi safar yana urinib ko‘ring."}
+        </p>
+
+        ${diploma ? `
+          <div class="panel">
+            <h2>🎓 Diplom berildi!</h2>
+            <p>${escapeHTML(diploma.title || "Test diplomi")}</p>
+            ${diploma.serial ? `<p>Seriya: ${escapeHTML(diploma.serial)}</p>` : ""}
+            <button class="primary" onclick="renderSection('diplomas')">
+              Diplomlarimni ko‘rish
+            </button>
+          </div>
+        ` : ""}
+
+        <button class="primary" onclick="renderTests()">
+          Boshqa testni boshlash
+        </button>
+      </div>
+    `;
+
+    activeTestAttempt = null;
+
+  } catch (error) {
+    showMessage(message, error.message, true);
+    button.disabled = false;
+    button.textContent = "✓ Testni yakunlash";
+  }
+}
+
 // DIPLOMAS
 
 function certificateStatus(status) {
