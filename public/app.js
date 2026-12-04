@@ -278,6 +278,8 @@ function navigationItems(role) {
       ["home", "🏠", "Bosh sahifa"],
       ["grades", "📊", "Baholarim"],
       ["ranking", "🏆", "Reyting"],
+      ["diplomas", "🎓", "Diplomlarim"],
+      ["diploma-ranking", "🏅", "Diplom reytingi"],
       ["schedule", "📅", "Dars jadvali"],
       ["profile", "👤", "Profil"],
       ["security", "🔐", "Xavfsizlik"]
@@ -289,6 +291,8 @@ function navigationItems(role) {
       ["home", "🏠", "Bosh sahifa"],
       ["journal", "📝", "Elektron jurnal"],
       ["grades", "📊", "Baholar"],
+      ["diplomas", "🎓", "Diplomlarim"],
+      ["diploma-ranking", "🏅", "Diplom reytingi"],
       ["schedule", "📅", "Dars jadvali"],
       ["profile", "👤", "Profil"],
       ["security", "🔐", "Xavfsizlik"]
@@ -299,6 +303,7 @@ function navigationItems(role) {
     ["home", "🏠", "Bosh sahifa"],
     ["users", "👥", "Foydalanuvchilar"],
     ["classes", "🏫", "Sinflar"],
+    ["certificates-admin", "📋", "Diplom tekshiruvi"],
     ["schedule-admin", "📅", "Jadval boshqaruvi"],
     ["profile", "👤", "Profil"],
     ["security", "🔐", "Xavfsizlik"]
@@ -380,6 +385,17 @@ async function renderSection(section) {
 
   try {
     switch (section) {
+        case "diplomas":
+  await renderDiplomas();
+  break;
+
+case "diploma-ranking":
+  await renderDiplomaRanking();
+  break;
+
+case "certificates-admin":
+  await renderCertificatesAdmin();
+  break;
       case "home":
         await renderHome();
         break;
@@ -1086,6 +1102,237 @@ async function deleteSchedule(id) {
   try {
     await api(`/admin/schedule/${id}`, { method: "DELETE" });
     await renderScheduleAdmin();
+  } catch (error) {
+    alert(error.message);
+  }
+}
+// DIPLOMAS
+
+function certificateStatus(status) {
+  const labels = {
+    approved: "Tasdiqlangan",
+    pending: "Tekshirilmoqda",
+    rejected: "Rad etilgan"
+  };
+
+  return labels[status] || status || "Noma’lum";
+}
+
+async function renderDiplomas() {
+  const area = $("#contentArea");
+  const result = await api("/certificates/me");
+  const certificates = Array.isArray(result)
+    ? result
+    : result.certificates || [];
+
+  area.innerHTML = `
+    ${pageHeading("Diplomlarim", "Olingan va qo‘shilgan diplomlaringiz")}
+
+    <div class="panel">
+      <h2>Yangi diplom qo‘shish</h2>
+
+      <form id="manualDiplomaForm" class="form-grid">
+        <label>Diplom nomi
+          <input name="title" required maxlength="150"
+            placeholder="Masalan: Ingliz tili olimpiadasi">
+        </label>
+
+        <label>Diplom fayli havolasi
+          <input name="fileUrl" type="url" required
+            placeholder="https://...">
+        </label>
+
+        <label>Izoh
+          <input name="description" maxlength="500"
+            placeholder="Qo‘shimcha ma’lumot">
+        </label>
+
+        <button class="primary" type="submit">
+          Diplomni yuborish
+        </button>
+      </form>
+
+      <p id="diplomaMessage" class="message"></p>
+      <p class="muted">
+        Hozirgi server API diplom faylining HTTPS havolasini qabul qiladi.
+        Faylning o‘zini yuklash uchun alohida fayl saqlash xizmati kerak.
+      </p>
+    </div>
+
+    <div class="panel">
+      <h2>Mening diplomlarim</h2>
+
+      ${certificates.length ? certificates.map(c => `
+        <div class="grade-row">
+          <div>
+            <b>${escapeHTML(c.title || c.subject || "Diplom")}</b>
+            <small>
+              ${c.source === "test" ? "Tizim testi" : "Qo‘lda qo‘shilgan"}
+              · ${formatDate((c.createdAt || "").slice(0, 10))}
+            </small>
+            ${c.fileUrl ? `
+              <small>
+                <a href="${escapeHTML(c.fileUrl)}" target="_blank"
+                   rel="noopener noreferrer">Diplomni ko‘rish</a>
+              </small>
+            ` : ""}
+            ${c.reviewNote ? `
+              <small>Admin izohi: ${escapeHTML(c.reviewNote)}</small>
+            ` : ""}
+          </div>
+          <span class="pill">${certificateStatus(c.status)}</span>
+        </div>
+      `).join("") : `
+        <p class="muted">Hozircha diplomlar mavjud emas.</p>
+      `}
+    </div>
+  `;
+
+  $("#manualDiplomaForm").addEventListener("submit", async event => {
+    event.preventDefault();
+
+    const form = event.currentTarget;
+    const data = Object.fromEntries(new FormData(form).entries());
+
+    try {
+      await api("/certificates/manual", {
+        method: "POST",
+        body: JSON.stringify(data)
+      });
+
+      showMessage(
+        $("#diplomaMessage"),
+        "Diplom admin tekshiruviga yuborildi!"
+      );
+
+      form.reset();
+      await renderDiplomas();
+    } catch (error) {
+      showMessage($("#diplomaMessage"), error.message, true);
+    }
+  });
+}
+
+async function renderDiplomaRanking() {
+  const area = $("#contentArea");
+
+  const result = await api(
+    `/diploma-ranking?role=${encodeURIComponent(currentUser.role)}`
+  );
+
+  const rows = Array.isArray(result)
+    ? result
+    : result.ranking || [];
+
+  area.innerHTML = `
+    ${pageHeading(
+      "Diplom reytingi",
+      "Tasdiqlangan diplomlar soni bo‘yicha reyting"
+    )}
+
+    <div class="panel">
+      <h2>Eng faol ishtirokchilar</h2>
+
+      ${rows.length ? rows.map((user, index) => `
+        <div class="rank-row">
+          <b class="rank-number">#${index + 1}</b>
+
+          <div class="rank-person">
+            <b>${escapeHTML(user.fullName)}</b>
+            <small>
+              ${escapeHTML(user.className || roleLabel(user.role))}
+            </small>
+          </div>
+
+          <div class="rank-average">
+            <b>${Number(user.diplomaCount)}</b>
+            <small>Diplom</small>
+          </div>
+        </div>
+      `).join("") : `
+        <p class="muted">Hozircha reyting ma’lumotlari yo‘q.</p>
+      `}
+    </div>
+  `;
+}
+
+async function renderCertificatesAdmin() {
+  const area = $("#contentArea");
+  const result = await api("/admin/certificates");
+
+  const certificates = Array.isArray(result)
+    ? result
+    : result.certificates || [];
+
+  area.innerHTML = `
+    ${pageHeading(
+      "Diplomlarni tekshirish",
+      "Foydalanuvchilar yuborgan diplomlarni tasdiqlang yoki rad eting"
+    )}
+
+    <div class="panel">
+      <h2>Kutilayotgan diplomlar (${certificates.length})</h2>
+
+      ${certificates.length ? certificates.map(c => `
+        <div class="grade-row">
+          <div>
+            <b>${escapeHTML(c.title)}</b>
+            <small>
+              ${escapeHTML(c.fullName)}
+              · ${escapeHTML(roleLabel(c.role))}
+              · ${escapeHTML(c.className || "")}
+            </small>
+
+            ${c.fileUrl ? `
+              <small>
+                <a href="${escapeHTML(c.fileUrl)}" target="_blank"
+                   rel="noopener noreferrer">Diplom faylini ko‘rish</a>
+              </small>
+            ` : ""}
+
+            <small>${escapeHTML(c.description || "")}</small>
+          </div>
+
+          <div class="admin-actions">
+            <button class="primary"
+              onclick="reviewCertificate('${c.id}', 'approved')">
+              Tasdiqlash
+            </button>
+
+            <button class="delete"
+              onclick="reviewCertificate('${c.id}', 'rejected')">
+              Rad etish
+            </button>
+          </div>
+        </div>
+      `).join("") : `
+        <p class="muted">Tekshirish uchun yangi diplom yo‘q.</p>
+      `}
+    </div>
+  `;
+}
+
+async function reviewCertificate(id, decision) {
+  let note = "";
+
+  if (decision === "rejected") {
+    note = prompt("Rad etish sababini yozing:") || "";
+    if (!note.trim()) return;
+  }
+
+  try {
+    await api(`/admin/certificates/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ decision, note })
+    });
+
+    alert(
+      decision === "approved"
+        ? "Diplom tasdiqlandi!"
+        : "Diplom rad etildi."
+    );
+
+    await renderCertificatesAdmin();
   } catch (error) {
     alert(error.message);
   }
