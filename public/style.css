@@ -2065,3 +2065,47 @@ body {
     flex-direction: column;
   }
 }
+
+.test-question {
+  padding: 22px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.test-question h3 {
+  margin: 0 0 16px;
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+.test-options {
+  display: grid;
+  gap: 10px;
+}
+
+.test-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 15px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+.test-option:hover {
+  border-color: var(--blue);
+  background: rgba(40, 117, 215, 0.05);
+}
+
+.test-option input {
+  accent-color: var(--blue);
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+
+.test-option:has(input:checked) {
+  border-color: var(--blue);
+  background: rgba(40, 117, 215, 0.08);
+}
