@@ -4,6 +4,7 @@ const path = require("path");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const certificates = require("./certificate-engine");
+const testEngine = require("./test-engine");
 
 const app = express();
 
@@ -107,6 +108,7 @@ app.use(async (req, res, next) => {
   try {
     req.db = await loadDB();
     certificates.ensureCertificates(req.db);
+    req.db.testAttempts ||= [];
 
     const originalJson = res.json.bind(res);
 
@@ -842,6 +844,138 @@ app.delete("/api/admin/schedule/:id", auth, only("admin"), (req, res) => {
 
   res.json({ ok: true });
 });
+
+ // ===============================
+ // TESTS
+ // ===============================
+
+app.get("/api/tests/catalog", auth, only("student"), (req, res) => {
+  const grade = Number(String(req.user.className || "").split("-")[0]);
+
+  if (!Number.isInteger(grade) || grade < 1 || grade > 11) {
+    return res.status(400).json({
+      error: "O‘quvchi sinfi aniqlanmadi"
+    });
+  }
+
+  res.json({
+    grade,
+    subjects: SUBJECTS,
+    questionCount: 2,
+    passScore: 80
+  });
+});
+
+app.post("/api/tests/start", auth, only("student"), (req, res) => {
+  try {
+    const grade = Number(String(req.user.className || "").split("-")[0]);
+    const subject = String(req.body.subject || "");
+
+    if (!Number.isInteger(grade) || grade < 1 || grade > 11) {
+      return res.status(400).json({
+        error: "Sinf ma’lumoti noto‘g‘ri"
+      });
+    }
+
+    if (!SUBJECTS.includes(subject)) {
+      return res.status(400).json({
+        error: "Fan topilmadi"
+      });
+    }
+
+    const attempt = testEngine.createAttempt(
+      req.user,
+      grade,
+      subject
+    );
+
+    req.db.testAttempts.push(attempt);
+
+    res.status(201).json(
+      testEngine.publicAttempt(attempt)
+    );
+  } catch (error) {
+    res.status(400).json({
+      error: error.message || "Testni boshlashda xatolik"
+    });
+  }
+});
+
+app.post("/api/tests/submit", auth, only("student"), (req, res) => {
+  try {
+    const attempt = req.db.testAttempts.find(
+      item =>
+        item.id === req.body.attemptId &&
+        item.userId === req.user.id
+    );
+
+    if (!attempt) {
+      return res.status(404).json({
+        error: "Test urinish topilmadi"
+      });
+    }
+
+    if (attempt.submitted) {
+      return res.status(409).json({
+        error: "Bu test javoblari avval yuborilgan"
+      });
+    }
+
+    const ageLimit = 60 * 60 * 1000;
+
+    if (Date.now() - attempt.createdAt > ageLimit) {
+      return res.status(400).json({
+        error: "Test vaqti tugagan. Yangi test boshlang."
+      });
+    }
+
+    const result = testEngine.checkAttempt(
+      attempt,
+      req.body.answers
+    );
+
+    attempt.submitted = true;
+    attempt.submittedAt = new Date().toISOString();
+    attempt.score = result.score;
+    attempt.correct = result.correct;
+    attempt.total = result.total;
+    attempt.passed = result.passed;
+
+    let diploma = null;
+
+    if (result.passed) {
+      const issued = certificates.issueTestCertificate(
+        req.db,
+        req.user,
+        {
+          id: attempt.testId,
+          title: attempt.title,
+          grade: attempt.grade,
+          subject: attempt.subject,
+          score: result.score
+        }
+      );
+
+      diploma = issued.certificate;
+    }
+
+    res.json({
+      ok: true,
+      result: {
+        correct: result.correct,
+        total: result.total,
+        score: result.score,
+        passed: result.passed
+      },
+      diploma
+    });
+  } catch (error) {
+    res.status(400).json({
+      error: error.message || "Testni tekshirishda xatolik"
+    });
+  }
+});
+
 
 // ===============================
 // CERTIFICATES — DIPLOMS
