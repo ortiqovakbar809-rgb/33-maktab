@@ -15,6 +15,8 @@ let selectedRole = "student";
 let mode = "login";
 let currentUser = null;
 let activeSection = "home";
+let scheduleReminderTimer = null;
+let lastScheduleReminderKey = "";
 
 const token = () => localStorage.getItem("schoolToken");
 
@@ -574,15 +576,21 @@ async function renderHome() {
 }
 
 function renderGradeBars(stats = {}) {
-  return [5, 4, 3, 2, 1].map(n => {
+  const total = [6, 7, 8, 9, 10].reduce(
+    (sum, n) => sum + Number(stats[n] || 0),
+    0
+  );
+
+  return [10, 9, 8, 7, 6].map(n => {
     const count = Number(stats[n] || 0);
-    const total = Object.values(stats).reduce((sum, value) => sum + Number(value || 0), 0);
     const width = total ? count / total * 100 : 0;
 
     return `
       <div class="bar-row">
         <b>${n}</b>
-        <div class="bar-track"><i style="width:${width}%"></i></div>
+        <div class="bar-track">
+          <i style="width:${width}%"></i>
+        </div>
         <span>${count}</span>
       </div>
     `;
@@ -688,112 +696,201 @@ async function renderRanking() {
 
 // TEACHER JOURNAL
 
+
 async function renderJournal() {
   const area = $("#contentArea");
   const students = await api("/students");
   const classes = [...new Set(students.map(s => s.className))].sort();
 
   area.innerHTML = `
-    ${pageHeading("Elektron jurnal", "O‘quvchilarga sana va fan bo‘yicha baho qo‘ying")}
+    ${pageHeading(
+      "Elektron jurnal",
+      "Sinfdagi o‘quvchilarga bir vaqtda baho qo‘ying"
+    )}
 
     <div class="panel">
-      <h2>Yangi baho qo‘yish</h2>
+      <h2>Jurnal sozlamalari</h2>
 
-      <form id="gradeForm" class="form-grid">
+      <div class="form-grid">
         <label>Sinf
-          <select name="className" id="journalClass" required>
+          <select id="journalClass" required>
             <option value="">Sinfni tanlang</option>
-            ${classes.map(c => `<option value="${escapeHTML(c)}">${escapeHTML(c)}</option>`).join("")}
-          </select>
-        </label>
-
-        <label>O‘quvchi
-          <select name="studentId" id="journalStudent" required>
-            <option value="">Avval sinfni tanlang</option>
+            ${classes.map(c => `
+              <option value="${escapeHTML(c)}">${escapeHTML(c)}</option>
+            `).join("")}
           </select>
         </label>
 
         <label>Fan
-          <select name="subject" required>
+          <select id="journalSubject" required>
             ${subjectOptions(currentUser.subject)}
           </select>
         </label>
 
-        <label>Baho
-          <select name="grade" required>
-            <option value="">Bahoni tanlang</option>
-            ${[5, 4, 3, 2, 1].map(n => `<option value="${n}">${n}</option>`).join("")}
-          </select>
-        </label>
-
         <label>Sana
-          <input type="date" name="date" value="${today()}" required>
+          <input id="journalDate" type="date"
+            value="${today()}" required>
         </label>
+      </div>
+    </div>
 
-        <label>Izoh
-          <input name="comment" maxlength="300" placeholder="Ixtiyoriy izoh">
-        </label>
+    <div class="panel">
+      <div class="panel-title">
+        <h2>O‘quvchilar ro‘yxati</h2>
+        <span class="pill" id="journalStudentCount">0 ta o‘quvchi</span>
+      </div>
 
-        <button class="primary" type="submit">✓ Bahoni saqlash</button>
+      <form id="bulkGradeForm">
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>№</th>
+                <th>O‘quvchi</th>
+                <th>Baho</th>
+                <th>Izoh</th>
+              </tr>
+            </thead>
+            <tbody id="journalStudents">
+              <tr>
+                <td colspan="4">Avval sinfni tanlang.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <button class="primary" type="submit" id="bulkGradeButton">
+          ✓ Barcha baholarni saqlash
+        </button>
       </form>
 
       <p id="gradeMessage" class="message"></p>
     </div>
-
-    <div class="panel">
-      <h2>O‘quvchilar ro‘yxati</h2>
-      <div class="table-scroll">
-        <table>
-          <thead>
-            <tr><th>O‘quvchi</th><th>Sinf</th><th>Login</th></tr>
-          </thead>
-          <tbody>
-            ${students.map(s => `
-              <tr>
-                <td>${escapeHTML(s.fullName)}</td>
-                <td>${escapeHTML(s.className)}</td>
-                <td>${escapeHTML(s.username)}</td>
-              </tr>
-            `).join("")}
-          </tbody>
-        </table>
-      </div>
-    </div>
   `;
 
-  $("#journalClass").addEventListener("change", event => {
-    const selected = event.target.value;
-    const filtered = students.filter(s => s.className === selected);
+  const classSelect = $("#journalClass");
+  const studentBody = $("#journalStudents");
+  const countLabel = $("#journalStudentCount");
 
-    $("#journalStudent").innerHTML = `
-      <option value="">O‘quvchini tanlang</option>
-      ${filtered.map(s => `
-        <option value="${s.id}">${escapeHTML(s.fullName)}</option>
-      `).join("")}
-    `;
+  classSelect.addEventListener("change", () => {
+    const selectedClass = classSelect.value;
+
+    const filtered = students.filter(
+      s => s.className === selectedClass
+    );
+
+    countLabel.textContent = `${filtered.length} ta o‘quvchi`;
+
+    if (!filtered.length) {
+      studentBody.innerHTML = `
+        <tr>
+          <td colspan="4">Bu sinfda o‘quvchilar topilmadi.</td>
+        </tr>
+      `;
+      return;
+    }
+
+    studentBody.innerHTML = filtered.map((student, index) => `
+      <tr data-student-id="${escapeHTML(student.id)}">
+        <td>${index + 1}</td>
+
+        <td>
+          <b>${escapeHTML(student.fullName)}</b>
+        </td>
+
+        <td>
+          <select class="journal-grade">
+            <option value="">Baho</option>
+            ${[6, 7, 8, 9, 10].map(n => `
+              <option value="${n}">${n}</option>
+            `).join("")}
+          </select>
+        </td>
+
+        <td>
+          <input
+            class="journal-comment"
+            maxlength="300"
+            placeholder="Izoh"
+          >
+        </td>
+      </tr>
+    `).join("");
   });
 
-  $("#gradeForm").addEventListener("submit", async event => {
+  $("#bulkGradeForm").addEventListener("submit", async event => {
     event.preventDefault();
 
-    const data = Object.fromEntries(new FormData(event.currentTarget).entries());
+    const selectedClass = classSelect.value;
+    const subject = $("#journalSubject").value;
+    const date = $("#journalDate").value;
     const message = $("#gradeMessage");
+    const button = $("#bulkGradeButton");
+
+    if (!selectedClass) {
+      showMessage(message, "Avval sinfni tanlang.", true);
+      return;
+    }
+
+    if (!subject || !date) {
+      showMessage(message, "Fan va sanani tanlang.", true);
+      return;
+    }
+
+    const rows = [
+      ...studentBody.querySelectorAll("tr[data-student-id]")
+    ];
+
+    const grades = rows
+      .map(row => ({
+        studentId: row.dataset.studentId,
+        grade: Number(row.querySelector(".journal-grade").value),
+        comment: row.querySelector(".journal-comment").value.trim()
+      }))
+      .filter(item => item.grade >= 6 && item.grade <= 10);
+
+    if (!grades.length) {
+      showMessage(
+        message,
+        "Kamida bitta o‘quvchiga baho qo‘ying.",
+        true
+      );
+      return;
+    }
+
+    button.disabled = true;
+    button.textContent = "Baholar saqlanmoqda...";
 
     try {
-      await api("/grades", {
+      const result = await api("/grades/bulk", {
         method: "POST",
-        body: JSON.stringify(data)
+        body: JSON.stringify({
+          className: selectedClass,
+          subject,
+          date,
+          grades
+        })
       });
 
-      showMessage(message, "Baho muvaffaqiyatli saqlandi!");
-      event.currentTarget.reset();
-      event.currentTarget.querySelector('[name="date"]').value = today();
-      $("#journalStudent").innerHTML = `<option value="">Avval sinfni tanlang</option>`;
+      showMessage(
+        message,
+        `${result.count || grades.length} ta baho muvaffaqiyatli saqlandi!`
+      );
+
+      rows.forEach(row => {
+        row.querySelector(".journal-grade").value = "";
+        row.querySelector(".journal-comment").value = "";
+      });
+
     } catch (error) {
       showMessage(message, error.message, true);
+    } finally {
+      button.disabled = false;
+      button.textContent = "✓ Barcha baholarni saqlash";
     }
   });
 }
+
 
 // TIMETABLE
 
@@ -2071,4 +2168,88 @@ function getGradeStyle(grade) {
   };
 
   return colors[getGradeColor(grade)] || "";
+}
+async function checkTeacherScheduleReminder() {
+  if (!currentUser || currentUser.role !== "teacher") return;
+
+  try {
+    const data = await api("/schedule/current");
+
+    if (!data || !Array.isArray(data.lessons)) return;
+
+    const lesson = data.lessons[0];
+
+    if (!lesson) {
+      lastScheduleReminderKey = "";
+      return;
+    }
+
+    const key = [
+      data.day,
+      lesson.className,
+      lesson.subject,
+      lesson.lesson,
+      lesson.start
+    ].join("-");
+
+    if (lastScheduleReminderKey === key) return;
+
+    lastScheduleReminderKey = key;
+
+    const old = document.getElementById("teacherScheduleReminder");
+    if (old) old.remove();
+
+    const reminder = document.createElement("div");
+    reminder.id = "teacherScheduleReminder";
+
+    reminder.style.cssText = `
+      background: linear-gradient(135deg, #28204f, #172d50);
+      border: 1px solid #895cff;
+      border-radius: 14px;
+      padding: 16px;
+      margin: 12px 0;
+      color: white;
+    `;
+
+    reminder.innerHTML = `
+      <div style="font-weight:700;font-size:16px;margin-bottom:8px">
+        📚 Dars vaqti!
+      </div>
+      <div>
+        <b>${escapeHtml(lesson.className || "")}</b> —
+        ${escapeHtml(lesson.subject || "")}
+      </div>
+      <div style="margin-top:6px">
+        Xona: ${escapeHtml(lesson.room || "Belgilanmagan")}
+      </div>
+      <div>
+        Vaqt: ${escapeHtml(lesson.start || "")} – 
+        ${escapeHtml(lesson.end || "")}
+      </div>
+    `;
+
+    const content = document.getElementById("contentArea");
+
+    if (content && activeSection === "home") {
+      content.prepend(reminder);
+    }
+
+  } catch (error) {
+    console.error("Dars eslatmasi:", error);
+  }
+}
+
+function startTeacherScheduleReminder() {
+  if (!currentUser || currentUser.role !== "teacher") return;
+
+  if (scheduleReminderTimer) {
+    clearInterval(scheduleReminderTimer);
+  }
+
+  checkTeacherScheduleReminder();
+
+  scheduleReminderTimer = setInterval(
+    checkTeacherScheduleReminder,
+    30000
+  );
 }
