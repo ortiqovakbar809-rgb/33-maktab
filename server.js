@@ -548,9 +548,9 @@ app.post("/api/grades", auth, only("teacher", "admin"), (req, res) => {
     });
   }
 
-  if (!Number.isInteger(value) || value < 1 || value > 5) {
+  if (!Number.isInteger(value) || value < 6 || value > 10) {
     return res.status(400).json({
-      error: "Baho 1 dan 5 gacha bo‘lsin"
+      error: "Baho faqat 6 dan 10 gacha bo‘lishi mumkin"
     });
   }
 
@@ -598,6 +598,110 @@ app.post("/api/grades", auth, only("teacher", "admin"), (req, res) => {
 
   res.json(row);
 });
+// ===============================
+// BULK GRADES — TEZKOR JURNAL
+// ===============================
+
+app.post(
+  "/api/grades/bulk",
+  auth,
+  only("teacher", "admin"),
+  (req, res) => {
+    const db = req.db;
+
+    const {
+      className,
+      subject,
+      date,
+      grades
+    } = req.body;
+
+    const normalized = normalizeClass(className);
+
+    if (!normalized || !SUBJECTS.includes(subject)) {
+      return res.status(400).json({
+        error: "Sinf yoki fan noto‘g‘ri"
+      });
+    }
+
+    if (
+      !Array.isArray(grades) ||
+      grades.length === 0 ||
+      grades.length > 100
+    ) {
+      return res.status(400).json({
+        error: "Baholar ro‘yxati noto‘g‘ri"
+      });
+    }
+
+    if (req.user.role === "teacher") {
+      if (!teacherCanAccessClass(req.user, normalized)) {
+        return res.status(403).json({
+          error: "Bu sinf sizga biriktirilmagan"
+        });
+      }
+
+      if (req.user.subject && req.user.subject !== subject) {
+        return res.status(403).json({
+          error: "Siz faqat o‘z faningizdan baho qo‘ya olasiz"
+        });
+      }
+    }
+
+    const prepared = [];
+
+    for (const item of grades) {
+      const student = db.users.find(
+        u =>
+          u.id === item.studentId &&
+          u.role === "student" &&
+          u.className === normalized
+      );
+
+      const value = Number(item.grade);
+
+      if (!student) {
+        return res.status(400).json({
+          error: "Ro‘yxatda noto‘g‘ri o‘quvchi bor"
+        });
+      }
+
+      if (!Number.isInteger(value) || value < 6 || value > 10) {
+        return res.status(400).json({
+          error: `${student.fullName}: baho 6–10 oralig‘ida bo‘lishi kerak`
+        });
+      }
+
+      prepared.push({
+        id: "g_" + Date.now() + "_" +
+          Math.random().toString(36).slice(2, 8),
+
+        studentId: student.id,
+        studentName: student.fullName,
+        className: normalized,
+        subject,
+        grade: value,
+
+        date: /^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))
+          ? date
+          : today(),
+
+        comment: String(item.comment || "").slice(0, 300),
+        teacherId: req.user.id,
+        teacherName: req.user.fullName,
+        createdAt: new Date().toISOString()
+      });
+    }
+
+    db.grades.push(...prepared);
+
+    res.json({
+      ok: true,
+      count: prepared.length,
+      grades: prepared
+    });
+  }
+);
 
 // ===============================
 // GRADE STATISTICS
@@ -628,13 +732,21 @@ app.get("/api/grade-stats", auth, (req, res) => {
     g => g.className === className
   );
 
-  const stats = {
-    1: 0,
-    2: 0,
-    3: 0,
-    4: 0,
-    5: 0
-  };
+ const stats = {
+  6: 0,
+  7: 0,
+  8: 0,
+  9: 0,
+  10: 0
+};
+
+rows.forEach(g => {
+  const value = Number(g.grade);
+
+  if (value >= 6 && value <= 10) {
+    stats[value]++;
+  }
+});
 
   rows.forEach(g => stats[g.grade]++);
 
@@ -844,6 +956,55 @@ app.delete("/api/admin/schedule/:id", auth, only("admin"), (req, res) => {
   );
 
   res.json({ ok: true });
+});
+// ===============================
+// CURRENT LESSON — DARS ESLATMASI
+// ===============================
+
+app.get("/api/schedule/current", auth, only("teacher"), (req, res) => {
+  const db = req.db;
+
+  // O‘zbekiston vaqti
+  const now = new Date();
+
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Tashkent",
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(now);
+
+  const getPart = type =>
+    parts.find(p => p.type === type)?.value;
+
+  const weekday = getPart("weekday");
+  const dayMap = {
+    Mon: 1,
+    Tue: 2,
+    Wed: 3,
+    Thu: 4,
+    Fri: 5,
+    Sat: 6
+  };
+
+  const day = dayMap[weekday];
+  const currentTime = `${getPart("hour")}:${getPart("minute")}`;
+
+  const lessons = db.schedules.filter(s =>
+    s.teacherId === req.user.id &&
+    s.day === day &&
+    /^\d{2}:\d{2}$/.test(s.start) &&
+    /^\d{2}:\d{2}$/.test(s.end) &&
+    currentTime >= s.start &&
+    currentTime < s.end
+  );
+
+  res.json({
+    day,
+    currentTime,
+    lessons
+  });
 });
 
 // ===============================
