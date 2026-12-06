@@ -341,11 +341,10 @@ function getDiplomaRanking(db, role = "student") {
     };
 
     // Bitta test diplomi ikki marta hisoblanmaydi.
-    const certificateKey =
-      certificate.source === "test"
-        ? certificate.uniqueKey
-        : certificate.id;
-
+  const certificateKey =
+  ["test", "stage-test"].includes(certificate.source)
+    ? certificate.uniqueKey
+    : certificate.id;
     if (!current._counted) {
       current._counted = new Set();
     }
