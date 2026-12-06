@@ -109,6 +109,7 @@ app.use(async (req, res, next) => {
     req.db = await loadDB();
     certificates.ensureCertificates(req.db);
     req.db.testAttempts ||= [];
+    req.db.stageAttempts ||= [];
 
     const originalJson = res.json.bind(res);
 
@@ -845,68 +846,93 @@ app.delete("/api/admin/schedule/:id", auth, only("admin"), (req, res) => {
   res.json({ ok: true });
 });
 
- // ===============================
- // TESTS
- // ===============================
+// ===============================
+// TESTS — 3 BOSQICHLI TIZIM
+// ===============================
 
+// O‘quvchining barcha bosqichlari
 app.get("/api/tests/catalog", auth, only("student"), (req, res) => {
-  const grade = Number(String(req.user.className || "").split("-")[0]);
-
-  if (!Number.isInteger(grade) || grade < 1 || grade > 11) {
-    return res.status(400).json({
-      error: "O‘quvchi sinfi aniqlanmadi"
-    });
-  }
-
-res.json({
-  grade,
-  subjects: testEngine.SUBJECTS,
-  questionCount: testEngine.QUESTIONS_PER_TEST,
-  passScore: testEngine.PASS_PERCENT
-});
-});
-
-app.post("/api/tests/start", auth, only("student"), (req, res) => {
   try {
     const grade = Number(String(req.user.className || "").split("-")[0]);
-    const subject = String(req.body.subject || "");
 
     if (!Number.isInteger(grade) || grade < 1 || grade > 11) {
       return res.status(400).json({
-        error: "Sinf ma’lumoti noto‘g‘ri"
+        error: "O‘quvchi sinfi aniqlanmadi"
       });
     }
 
-    if (!testEngine.SUBJECTS.includes(subject)) {
-      return res.status(400).json({
-        error: "Fan topilmadi"
-      });
-    }
+    const stages = testEngine.getStageCatalog(
+      req.db,
+      req.user.id
+    );
 
-    const attempt = testEngine.createAttempt(
-      req.user,
+    res.json({
       grade,
-      subject
-    );
-
-    req.db.testAttempts.push(attempt);
-
-    res.status(201).json(
-      testEngine.publicAttempt(attempt)
-    );
+      subjects: testEngine.SUBJECTS,
+      questionsPerSubject: testEngine.QUESTIONS_PER_SUBJECT,
+      questionsPerStage: testEngine.QUESTIONS_PER_STAGE,
+      questionsPerSegment: testEngine.QUESTIONS_PER_SEGMENT,
+      segmentsPerStage: testEngine.SEGMENTS_PER_STAGE,
+      passScore: testEngine.PASS_PERCENT,
+      stages
+    });
   } catch (error) {
+    console.error("TEST CATALOG ERROR:", error);
+
+    res.status(500).json({
+      error: error.message || "Testlar ro‘yxatini yuklashda xatolik"
+    });
+  }
+});
+
+// Bosqichni boshlash yoki davom ettirish
+app.post("/api/tests/start", auth, only("student"), (req, res) => {
+  try {
+    const stageId = String(req.body.stageId || "");
+
+    if (!["stage-1", "stage-2", "stage-3"].includes(stageId)) {
+      return res.status(400).json({
+        error: "Test bosqichi noto‘g‘ri"
+      });
+    }
+
+    const attempt = testEngine.createStageAttempt(
+      req.db,
+      req.user,
+      stageId
+    );
+
+    const currentSegment = testEngine.publicSegment(attempt);
+
+    if (!currentSegment) {
+      return res.status(409).json({
+        error: "Bu bosqich allaqachon yakunlangan"
+      });
+    }
+
+    res.status(200).json({
+      ok: true,
+      attempt: currentSegment
+    });
+  } catch (error) {
+    console.error("TEST START ERROR:", error);
+
     res.status(400).json({
       error: error.message || "Testni boshlashda xatolik"
     });
   }
 });
 
+// 20 ta savol javobini yuborish
 app.post("/api/tests/submit", auth, only("student"), (req, res) => {
   try {
-    const attempt = req.db.testAttempts.find(
-      item =>
-        item.id === req.body.attemptId &&
-        item.userId === req.user.id
+    const attemptId = String(req.body.attemptId || "");
+    const segmentNumber = Number(req.body.segmentNumber);
+    const answers = req.body.answers;
+
+    const attempt = req.db.stageAttempts.find(item =>
+      item.id === attemptId &&
+      item.userId === req.user.id
     );
 
     if (!attempt) {
@@ -915,67 +941,66 @@ app.post("/api/tests/submit", auth, only("student"), (req, res) => {
       });
     }
 
-    if (attempt.submitted) {
-      return res.status(409).json({
-        error: "Bu test javoblari avval yuborilgan"
-      });
-    }
-
-    const ageLimit = 60 * 60 * 1000;
-
-    if (Date.now() - attempt.createdAt > ageLimit) {
-      return res.status(400).json({
-        error: "Test vaqti tugagan. Yangi test boshlang."
-      });
-    }
-
-    const result = testEngine.checkAttempt(
+    const submission = testEngine.submitStageSegment(
       attempt,
-      req.body.answers
+      segmentNumber,
+      answers
     );
 
-    attempt.submitted = true;
-    attempt.submittedAt = new Date().toISOString();
-    attempt.score = result.score;
-    attempt.correct = result.correct;
-    attempt.total = result.total;
-    attempt.passed = result.passed;
+    // Hali bosqich tugamagan bo‘lsa
+    if (!submission.finished) {
+      return res.json({
+        ok: true,
+        finished: false,
+        segmentResult: submission.segmentResult,
+        attempt: submission.attempt
+      });
+    }
 
+    // 10-qism tugadi — yakuniy natija
+    const result = submission.result;
     let diploma = null;
 
+    // 80% yoki undan yuqori natijada diplom beriladi
     if (result.passed) {
-      const issued = certificates.issueTestCertificate(
+      const issued = certificates.issueStageCertificate(
         req.db,
         req.user,
         {
-          id: attempt.testId,
+          id: attempt.stageId,
           title: attempt.title,
-          grade: attempt.grade,
-          subject: attempt.subject,
-          score: result.score
+          gradeRange: attempt.gradeRange,
+          score: result.score,
+          correct: result.correct,
+          total: result.total
         }
       );
 
-      diploma = issued.certificate;
+      diploma = issued?.certificate || null;
     }
 
     res.json({
       ok: true,
+      finished: true,
       result: {
         correct: result.correct,
+        incorrect: result.incorrect,
         total: result.total,
         score: result.score,
-        passed: result.passed
+        passed: result.passed,
+        passScore: result.passScore,
+        segmentResults: result.segmentResults
       },
       diploma
     });
   } catch (error) {
+    console.error("TEST SUBMIT ERROR:", error);
+
     res.status(400).json({
-      error: error.message || "Testni tekshirishda xatolik"
+      error: error.message || "Javoblarni tekshirishda xatolik"
     });
   }
 });
-
 
 // ===============================
 // CERTIFICATES — DIPLOMS
