@@ -90,6 +90,93 @@ function issueTestCertificate(db, user, test) {
   };
 }
 
+// 3 BOSQICHLI TEST DIPLOMI
+function issueStageCertificate(db, user, stage) {
+  ensureCertificates(db);
+
+  if (!user || !user.id || user.role !== "student") {
+    throw new Error("Bosqich diplomi faqat o‘quvchilarga beriladi");
+  }
+
+  if (!stage || !["stage-1", "stage-2", "stage-3"].includes(stage.id)) {
+    throw new Error("Test bosqichi noto‘g‘ri");
+  }
+
+  const score = Number(stage.score);
+
+  if (!Number.isFinite(score) || score < PASS_PERCENT || score > 100) {
+    throw new Error("Diplom olish uchun kamida 80% natija kerak");
+  }
+
+  const stageInfo = {
+    "stage-1": {
+      gradeRange: "1–4",
+      grade: 1,
+      title: "1–4-sinflar bosqichi diplomi"
+    },
+    "stage-2": {
+      gradeRange: "5–8",
+      grade: 5,
+      title: "5–8-sinflar bosqichi diplomi"
+    },
+    "stage-3": {
+      gradeRange: "9–11",
+      grade: 9,
+      title: "9–11-sinflar bosqichi diplomi"
+    }
+  };
+
+  const info = stageInfo[stage.id];
+  const uniqueKey = `${user.id}:${stage.id}:33maktab-stages-v2`;
+
+  const existing = db.certificates.find(item =>
+    item.source === "stage-test" &&
+    item.uniqueKey === uniqueKey
+  );
+
+  if (existing) {
+    return {
+      created: false,
+      certificate: existing
+    };
+  }
+
+  const now = new Date().toISOString();
+
+  const certificate = {
+    id: crypto.randomUUID(),
+    serial: createSerial(),
+    uniqueKey,
+    userId: user.id,
+    fullName: user.fullName || user.username,
+    username: user.username,
+    role: "student",
+    className: user.className || "",
+    source: "stage-test",
+    testId: stage.id,
+    stageId: stage.id,
+    gradeRange: info.gradeRange,
+    subject: "Rus tili va Ingliz tili",
+    grade: info.grade,
+    score,
+    correct: Number(stage.correct) || 0,
+    total: Number(stage.total) || 200,
+    status: "approved",
+    title: info.title,
+    createdAt: now,
+    reviewedAt: now,
+    reviewedBy: "system"
+  };
+
+  db.certificates.push(certificate);
+
+  return {
+    created: true,
+    certificate
+  };
+}
+
+
 // QO‘LDA DIPLOM YUBORISH
 function submitManualCertificate(db, user, data) {
   ensureCertificates(db);
