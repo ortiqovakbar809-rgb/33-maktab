@@ -57,6 +57,11 @@ function escapeHTML(value = "") {
     "'": "&#039;"
   })[char]);
 }
+function toArray(data, key) {
+  if (Array.isArray(data)) return data;
+  if (key && Array.isArray(data?.[key])) return data[key];
+  return [];
+}
 
 function roleLabel(role) {
   return ({
@@ -264,8 +269,12 @@ async function loadDashboard() {
     $("#auth").classList.add("hidden");
     $("#dashboard").classList.remove("hidden");
 
-    renderShell();
-    await renderSection("home");
+   renderShell();
+await renderSection("home");
+
+if (currentUser.role === "teacher") {
+  startTeacherScheduleReminder();
+}
   } catch (error) {
     logout(false);
     backHome();
@@ -450,15 +459,23 @@ async function renderHome() {
   const area = $("#contentArea");
 
   if (currentUser.role === "student") {
-    const [grades, stats, ranking] = await Promise.all([
-      api("/grades"),
-      api("/grade-stats"),
-      api("/ranking?scope=class")
-    ]);
+    const [gradesData, statsData, rankingData] = await Promise.all([
+  api("/grades"),
+  api("/grade-stats"),
+  api("/ranking?scope=class")
+]);
 
-    const average = grades.length
-      ? grades.reduce((sum, g) => sum + Number(g.grade), 0) / grades.length
-      : 0;
+const grades = toArray(gradesData, "grades");
+const ranking = toArray(rankingData, "ranking");
+const stats = statsData?.stats || statsData || {};
+
+const validGrades = grades.filter(g =>
+  Number(g.grade) >= 6 && Number(g.grade) <= 10
+);
+
+const average = validGrades.length
+  ? validGrades.reduce((sum, g) => sum + Number(g.grade), 0) / validGrades.length
+  : 0;
 
     const myRank = ranking.find(s => s.isMe);
 
@@ -476,7 +493,7 @@ async function renderHome() {
 
       <div class="stats-grid">
         ${statCard("📚", "Jami baholar", grades.length, "Barcha fanlar")}
-        ${statCard("⭐", "O‘rtacha baho", average.toFixed(2), "5 ballik tizim")}
+        ${statCard("⭐", "O‘rtacha baho", average.toFixed(2), "6–10 baholash tizimi")}
         ${statCard("🏆", "Sinf reytingi", myRank ? `#${myRank.position}` : "—", "Sinfdagi o‘rningiz")}
         ${statCard("🏫", "Sinf", currentUser.className, "33-maktab")}
       </div>
@@ -484,8 +501,8 @@ async function renderHome() {
       <div class="two-columns">
         <div class="panel">
           <h2>Sinf baholari statistikasi</h2>
-          ${renderGradeBars(stats.stats)}
-          <p class="muted">Jami qo‘yilgan baholar: ${stats.total}</p>
+${renderGradeBars(stats)}
+<p class="muted">Jami qo‘yilgan baholar: ${Number(statsData?.total) || 0}</p>
         </div>
 
         <div class="panel">
@@ -499,11 +516,15 @@ async function renderHome() {
   }
 
   if (currentUser.role === "teacher") {
-    const [students, grades, schedule] = await Promise.all([
-      api("/students"),
-      api("/grades"),
-      api("/schedule")
-    ]);
+const [studentsData, gradesData, scheduleData] = await Promise.all([
+  api("/students"),
+  api("/grades"),
+  api("/schedule")
+]);
+
+const students = toArray(studentsData, "students");
+const grades = toArray(gradesData, "grades");
+const schedule = toArray(scheduleData, "schedule");
 
     const classes = [...new Set(students.map(s => s.className))];
 
@@ -596,7 +617,6 @@ function renderGradeBars(stats = {}) {
     `;
   }).join("");
 }
-
 function gradeRow(g) {
   return `
     <div class="grade-row">
@@ -1323,9 +1343,14 @@ async function renderTests() {
           ${stages.map((stage, index) => {
             const status = testStageStatus(stage);
             const active = stage.activeAttempt || null;
-            const progress = active
-              ? Number(active.progressPercent || 0)
-              : stage.passed ? 100 : 0;
+          const progress = active
+  ? Number(
+      active.progressPercent ??
+      (
+        Number(active.segmentNumber || 1) - 1
+      ) / Number(active.segmentTotal || segmentCount) * 100
+    )
+  : stage.passed ? 100 : 0;
 
             const buttonText = {
               passed: "✓ Yakunlangan",
@@ -1399,13 +1424,15 @@ async function startSchoolTest(stageId) {
       body: JSON.stringify({ stageId })
     });
 
-    if (!result || !result.attempt) {
-      throw new Error("Test ma’lumotlari serverdan kelmadi.");
-    }
+const attempt = result?.attempt || result?.data?.attempt ||
+  (Array.isArray(result?.questions) ? result : null);
 
-    activeTestAttempt = result.attempt;
-    renderStageSegment(activeTestAttempt);
+if (!attempt) {
+  throw new Error("Test ma’lumotlari serverdan kelmadi.");
+}
 
+activeTestAttempt = attempt;
+renderStageSegment(activeTestAttempt);
   } catch (error) {
     const message = $("#testMessage");
 
@@ -1593,18 +1620,20 @@ async function submitSchoolTest(event, attempt) {
       })
     });
 
-    if (!response.ok) {
-      throw new Error(response.error || "Javoblarni saqlash amalga oshmadi.");
-    }
+   if (response.success === false || response.ok === false) {
+  throw new Error(response.error || "Javoblarni saqlash amalga oshmadi.");
+}
 
-    if (response.finished) {
-      renderStageFinalResult(response);
-      activeTestAttempt = null;
-      return;
-    }
+const resultData = response.data || response;
 
-    const segmentResult = response.segmentResult || {};
-    const nextAttempt = response.attempt;
+if (resultData.finished) {
+  renderStageFinalResult(resultData);
+  activeTestAttempt = null;
+  return;
+}
+
+const segmentResult = resultData.segmentResult || {};
+const nextAttempt = resultData.attempt || resultData.nextAttempt;
 
     if (!nextAttempt) {
       throw new Error("Keyingi qism ma’lumotlari topilmadi.");
@@ -1860,7 +1889,9 @@ async function renderDiplomaRanking() {
   const area = $("#contentArea");
 
   const result = await api(
-    `/diploma-ranking?role=${encodeURIComponent(currentUser.role)}`
+   `/diploma-ranking?role=${encodeURIComponent(
+  currentUser.role === "teacher" ? "teacher" : "student"
+)}`
   );
 
   const rows = Array.isArray(result)
@@ -2124,6 +2155,15 @@ function logout(goHome = true) {
   localStorage.removeItem("schoolToken");
   currentUser = null;
   activeSection = "home";
+ if (scheduleReminderTimer) {
+  clearInterval(scheduleReminderTimer);
+  scheduleReminderTimer = null;
+}
+
+lastScheduleReminderKey = "";
+
+const reminder = document.getElementById("teacherScheduleReminder");
+if (reminder) reminder.remove();
 
   $("#dashboard").classList.add("hidden");
 
