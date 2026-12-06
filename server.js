@@ -231,7 +231,7 @@ function averageFor(db, userId) {
 }
 
 function teacherCanAccessClass(teacher, className) {
-  return !teacher.classes?.length ||
+  return Array.isArray(teacher.classes) &&
     teacher.classes.includes(className);
 }
 
@@ -490,11 +490,11 @@ app.get("/api/students", auth, only("teacher", "admin"), (req, res) => {
     u => u.role === "student"
   );
 
-  if (req.user.role === "teacher" && req.user.classes?.length) {
-    students = students.filter(
-      s => req.user.classes.includes(s.className)
-    );
-  }
+if (req.user.role === "teacher") {
+  students = students.filter(
+    s => teacherCanAccessClass(req.user, s.className)
+  );
+}
 
   res.json(students.map(publicUser));
 });
@@ -748,8 +748,6 @@ rows.forEach(g => {
   }
 });
 
-  rows.forEach(g => stats[g.grade]++);
-
   const total = rows.length;
 
   const average = total
@@ -840,11 +838,11 @@ app.get("/api/classes", auth, (req, res) => {
 
   ].filter(Boolean))];
 
-  if (req.user.role === "teacher" && req.user.classes?.length) {
-    classes = classes.filter(
-      c => req.user.classes.includes(c)
-    );
-  }
+if (req.user.role === "teacher") {
+  classes = classes.filter(
+    c => teacherCanAccessClass(req.user, c)
+  );
+}
 
   res.json(
     classes.sort(
