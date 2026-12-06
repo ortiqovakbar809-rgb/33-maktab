@@ -390,12 +390,15 @@ function getPendingCertificates(db) {
     );
 }
 
+
 module.exports = {
   ensureCertificates,
   issueTestCertificate,
+  issueStageCertificate,
   submitManualCertificate,
   reviewManualCertificate,
   getUserCertificates,
   getDiplomaRanking,
   getPendingCertificates
 };
+
