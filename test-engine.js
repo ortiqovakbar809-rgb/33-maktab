@@ -358,10 +358,17 @@ function submitStageSegment(attempt, segmentIndex, answers) {
 
 module.exports = {
   SUBJECTS,
-  QUESTIONS_PER_TEST,
+  QUESTIONS_PER_SUBJECT,
+  QUESTIONS_PER_SEGMENT,
+  SEGMENTS_PER_STAGE,
+  QUESTIONS_PER_STAGE,
   PASS_PERCENT,
-  createAttempt,
-  publicAttempt,
-  checkAttempt,
-  validateAllTests
+  BANK_VERSION,
+  STAGES,
+
+  getStageCatalog,
+  createStageAttempt,
+  publicSegment,
+  submitStageSegment,
+  buildStageQuestions
 };
