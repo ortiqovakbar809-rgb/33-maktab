@@ -2398,3 +2398,22 @@ function startTeacherScheduleReminder() {
     30000
   );
 }
+// ===== 33-MAKTAB WELCOME SCREEN =====
+
+(() => {
+  const welcome = document.getElementById("welcomeScreen");
+
+  if (!welcome) return;
+
+  const duration = 3600;
+
+  window.addEventListener("load", () => {
+    setTimeout(() => {
+      welcome.classList.add("hide");
+
+      setTimeout(() => {
+        welcome.remove();
+      }, 900);
+    }, duration);
+  });
+})();
