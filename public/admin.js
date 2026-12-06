@@ -8,10 +8,32 @@ let currentPage = "overview";
 let toastTimer = null;
 
 const SUBJECTS = [
-  "Algebra", "Geometriya", "Ona tili", "Adabiyot",
-  "Biologiya", "Iqtisodiyot", "Geografiya",
-  "Chizmachilik", "Rasm", "Ingliz tili", "Rus tili",
-  "Matematika"
+  // Hozirgi fanlar
+  "Algebra",
+  "Geometriya",
+  "Ona tili",
+  "Adabiyot",
+  "Biologiya",
+  "Iqtisodiyot",
+  "Geografiya",
+  "Chizmachilik",
+  "Rasm",
+  "Ingliz tili",
+  "Rus tili",
+  "Matematika",
+
+  // Qo‘shimcha fanlar
+  "Jismoniy tarbiya",
+  "Texnologiya",
+  "Fizika",
+  "O‘qish",
+  "Kimyo",
+  "Tarix",
+  "O‘zbekiston tarixi",
+  "Jahon tarixi",
+  "Tarbiya",
+  "Kelajak soati",
+  "Informatika"
 ];
 
 const DAYS = [
