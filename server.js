@@ -240,7 +240,12 @@ function today() {
 }
 
 function averageFor(db, userId) {
-  const rows = db.grades.filter(g => g.studentId === userId);
+  const rows = db.grades.filter(g =>
+    g.studentId === userId &&
+    Number.isInteger(Number(g.grade)) &&
+    Number(g.grade) >= 6 &&
+    Number(g.grade) <= 10
+  );
 
   if (!rows.length) return 0;
 
@@ -695,11 +700,11 @@ app.post(
         });
       }
 
-      if (req.user.subject && req.user.subject !== subject) {
-        return res.status(403).json({
-          error: "Siz faqat o‘z faningizdan baho qo‘ya olasiz"
-        });
-      }
+    if (!teacherCanTeachSubject(req.user, subject)) {
+  return res.status(403).json({
+    error: "Sizga bu fan biriktirilmagan"
+  });
+}
     }
 
     const prepared = [];
@@ -831,15 +836,24 @@ app.get("/api/ranking", auth, (req, res) => {
     u => u.role === "student"
   );
 
-  if (scope === "class") {
-    const className = req.user.role === "student"
-      ? req.user.className
-      : String(req.query.className || "");
+if (scope === "class") {
+  const className = req.user.role === "student"
+    ? req.user.className
+    : String(req.query.className || "");
 
-    students = students.filter(
-      s => s.className === className
-    );
+  if (
+    req.user.role === "teacher" &&
+    !teacherCanAccessClass(req.user, className)
+  ) {
+    return res.status(403).json({
+      error: "Bu sinf sizga biriktirilmagan"
+    });
   }
+
+  students = students.filter(
+    s => s.className === className
+  );
+}
 
   const result = students.map(s => ({
     id: s.id,
