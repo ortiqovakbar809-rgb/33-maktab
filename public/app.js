@@ -1264,11 +1264,11 @@ async function renderScheduleAdmin() {
         </label>
 
         <label>Boshlanish vaqti
-          <input name="start" type="time">
+         <input name="start" type="time" required>
         </label>
 
         <label>Tugash vaqti
-          <input name="end" type="time">
+        <input name="end" type="time" required>
         </label>
 
         <button class="primary" type="submit">Jadvalga qo‘shish</button>
