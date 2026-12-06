@@ -596,7 +596,8 @@ function gradeRow(g) {
         <b>${escapeHTML(g.subject)}</b>
         <small>${formatDate(g.date)} · ${escapeHTML(g.teacherName || "O‘qituvchi")}</small>
       </div>
-      <span class="${gradeClass(g.grade)}">${g.grade}</span>
+      <span class="${gradeClass(g.grade)}"
+      style="${getGradeStyle(g.grade)}">${g.grade}</span>
     </div>
   `;
 }
@@ -2048,3 +2049,26 @@ setInterval(() => {
     api("/heartbeat", { method: "POST" }).catch(() => {});
   }
 }, 60000);
+
+// 33-MAKTAB BAHO RANGLARI
+function getGradeColor(grade) {
+  const value = Number(grade);
+
+  if (value >= 9 && value <= 10) return "green";
+  if (value >= 8) return "blue";
+  if (value >= 7) return "yellow";
+  if (value >= 6) return "orange";
+
+  return "";
+}
+
+function getGradeStyle(grade) {
+  const colors = {
+    green: "background:#168447;color:white;",
+    blue: "background:#2878D0;color:white;",
+    yellow: "background:#E6B52B;color:#222;",
+    orange: "background:#E87524;color:white;"
+  };
+
+  return colors[getGradeColor(grade)] || "";
+}
