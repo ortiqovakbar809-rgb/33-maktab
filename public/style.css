@@ -2109,3 +2109,184 @@ body {
   border-color: var(--blue);
   background: rgba(40, 117, 215, 0.08);
 }
+/* ===== 33-MAKTAB WELCOME ANIMATION ===== */
+
+#welcomeScreen {
+  position: fixed;
+  inset: 0;
+  z-index: 999999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at center, #102d68 0%, #071735 48%, #020817 100%);
+  opacity: 1;
+  visibility: visible;
+  transition: opacity .8s ease, visibility .8s ease;
+}
+
+#welcomeScreen.hide {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.welcome-stars {
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(2px 2px at 15% 25%, #fff, transparent),
+    radial-gradient(2px 2px at 75% 15%, #5caaff, transparent),
+    radial-gradient(2px 2px at 85% 70%, #fff, transparent),
+    radial-gradient(2px 2px at 25% 80%, #4b91ff, transparent),
+    radial-gradient(2px 2px at 55% 45%, #fff, transparent);
+  background-size: 220px 220px;
+  animation: starMove 12s linear infinite;
+}
+
+.welcome-content {
+  position: relative;
+  z-index: 2;
+  width: min(90%, 440px);
+  text-align: center;
+  animation: welcomeAppear 1.1s ease both;
+}
+
+.welcome-logo {
+  position: relative;
+  width: 190px;
+  height: 190px;
+  margin: 0 auto 25px;
+  animation: logoFloat 3s ease-in-out infinite;
+}
+
+.welcome-logo img {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 30px;
+  filter: drop-shadow(0 0 22px rgba(45, 130, 255, .65));
+}
+
+.logo-glow {
+  position: absolute;
+  inset: -20px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(44, 126, 255, .4), transparent 70%);
+  animation: glowPulse 2s ease-in-out infinite;
+}
+
+.welcome-title {
+  color: #fff;
+  font-size: clamp(30px, 7vw, 46px);
+  font-weight: 800;
+  letter-spacing: 1px;
+  text-shadow: 0 0 25px rgba(80, 153, 255, .8);
+  animation: textAppear .9s .3s both;
+}
+
+.welcome-name {
+  margin-top: 9px;
+  color: #ffd875;
+  font-size: 23px;
+  font-weight: 900;
+  letter-spacing: 5px;
+  animation: textAppear .9s .5s both;
+}
+
+.welcome-line {
+  width: 150px;
+  height: 2px;
+  margin: 22px auto 15px;
+  background: linear-gradient(90deg, transparent, #ffd875, #4b9dff, transparent);
+  box-shadow: 0 0 15px #428dff;
+  animation: lineExpand 1.2s .7s both;
+}
+
+.welcome-subtitle {
+  color: #d8e7ff;
+  font-size: 15px;
+  letter-spacing: 1px;
+  animation: textAppear .9s .8s both;
+}
+
+.welcome-loader {
+  width: min(270px, 80%);
+  height: 5px;
+  margin: 35px auto 12px;
+  overflow: hidden;
+  border-radius: 20px;
+  background: rgba(255,255,255,.16);
+}
+
+.welcome-progress {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #398cff, #fff, #ffd875);
+  box-shadow: 0 0 15px #398cff;
+  animation: loadingProgress 3.4s ease forwards;
+}
+
+.welcome-loading-text {
+  color: #a9c8ff;
+  font-size: 12px;
+  letter-spacing: 2px;
+}
+
+@keyframes welcomeAppear {
+  from { opacity: 0; transform: translateY(35px) scale(.95); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes logoFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+
+@keyframes glowPulse {
+  0%, 100% { transform: scale(.9); opacity: .5; }
+  50% { transform: scale(1.15); opacity: 1; }
+}
+
+@keyframes textAppear {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes lineExpand {
+  from { width: 0; opacity: 0; }
+  to { width: 150px; opacity: 1; }
+}
+
+@keyframes loadingProgress {
+  from { width: 0; }
+  to { width: 100%; }
+}
+
+@keyframes starMove {
+  from { transform: translateY(0); }
+  to { transform: translateY(-220px); }
+}
+
+@media (max-width: 600px) {
+  .welcome-logo {
+    width: 150px;
+    height: 150px;
+  }
+
+  .welcome-name {
+    font-size: 19px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #welcomeScreen,
+  #welcomeScreen * {
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important;
+  }
+}
