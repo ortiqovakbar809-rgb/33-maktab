@@ -3,7 +3,29 @@ const $ = selector => document.querySelector(selector);
 
 const API = "/api";
 const SUBJECTS = [
- "Ingliz tili", "Rus tili", 
+  "Algebra",
+  "Geometriya",
+  "Ona tili",
+  "Adabiyot",
+  "Biologiya",
+  "Iqtisodiyot",
+  "Geografiya",
+  "Chizmachilik",
+  "Rasm",
+  "Ingliz tili",
+  "Rus tili",
+  "Matematika",
+  "Jismoniy tarbiya",
+  "Texnologiya",
+  "Fizika",
+  "O‘qish",
+  "Kimyo",
+  "Tarix",
+  "O‘zbekiston tarixi",
+  "Jahon tarixi",
+  "Tarbiya",
+  "Kelajak soati",
+  "Informatika"
 ];
 
 const CLASSES = [];
@@ -209,16 +231,41 @@ function renderAuthFields() {
     `;
   } else {
     html += `
-      <label>Fanningiz
-        <select name="subject" required>
-          <option value="">Fanni tanlang</option>
-          ${subjectOptions()}
-        </select>
-      </label>
+      <fieldset class="panel">
+        <legend>Fanlaringizni tanlang</legend>
+        <p class="muted">Kamida 1 ta, ko‘pi bilan 2 ta fan tanlang.</p>
+        <div class="subject-options">
+          ${SUBJECTS.map(subject => `
+            <label>
+              <input type="checkbox" name="subjects"
+                value="${escapeHTML(subject)}">
+              ${escapeHTML(subject)}
+            </label>
+          `).join("")}
+        </div>
+        <p id="subjectLimitMessage" class="message"></p>
+      </fieldset>
     `;
   }
 
   extra.innerHTML = html;
+   const subjectChecks = [
+    ...extra.querySelectorAll('input[name="subjects"]')
+  ];
+
+  subjectChecks.forEach(check => {
+    check.addEventListener("change", () => {
+      const selected = subjectChecks.filter(item => item.checked);
+      const message = $("#subjectLimitMessage");
+
+      if (selected.length > 2) {
+        check.checked = false;
+        showMessage(message, "Faqat 2 ta fan tanlash mumkin.", true);
+      } else {
+        showMessage(message, `${selected.length} ta fan tanlandi.`);
+      }
+    });
+  });
 }
 
 $("#authForm").addEventListener("submit", async event => {
@@ -226,6 +273,18 @@ $("#authForm").addEventListener("submit", async event => {
 
   const form = new FormData(event.currentTarget);
   const data = Object.fromEntries(form.entries());
+   if (mode === "register" && selectedRole === "teacher") {
+    data.subjects = form.getAll("subjects");
+
+    if (data.subjects.length < 1 || data.subjects.length > 2) {
+      showMessage(
+        $("#authMessage"),
+        "1 yoki 2 ta fan tanlang.",
+        true
+      );
+      return;
+    }
+  }
 
   const message = $("#authMessage");
   const submit = event.currentTarget.querySelector("button[type=submit]");
@@ -743,7 +802,12 @@ async function renderJournal() {
 
         <label>Fan
           <select id="journalSubject" required>
-            ${subjectOptions(currentUser.subject)}
+          ${(currentUser.subjects?.length
+  ? currentUser.subjects
+  : currentUser.subject ? [currentUser.subject] : []
+).map(subject => `
+  <option value="${escapeHTML(subject)}">${escapeHTML(subject)}</option>
+`).join("")}
           </select>
         </label>
 
@@ -759,6 +823,23 @@ async function renderJournal() {
         <h2>O‘quvchilar ro‘yxati</h2>
         <span class="pill" id="journalStudentCount">0 ta o‘quvchi</span>
       </div>
+      <div class="form-grid">
+  <label>Butun sinfga bir xil baho
+    <select id="journalBulkGrade">
+      <option value="">Bahoni tanlang</option>
+      <option value="6">6</option>
+      <option value="7">7</option>
+      <option value="8">8</option>
+      <option value="9">9</option>
+      <option value="10">10</option>
+    </select>
+  </label>
+
+  <button type="button" class="secondary-action"
+    id="applyJournalBulkGrade">
+    Barchaga qo‘llash
+  </button>
+</div>
 
       <form id="bulkGradeForm">
         <div class="table-scroll">
@@ -791,6 +872,30 @@ async function renderJournal() {
   const classSelect = $("#journalClass");
   const studentBody = $("#journalStudents");
   const countLabel = $("#journalStudentCount");
+ $("#applyJournalBulkGrade").addEventListener("click", () => {
+  const value = $("#journalBulkGrade").value;
+
+  if (!value) {
+    showMessage($("#gradeMessage"), "Avval bahoni tanlang.", true);
+    return;
+  }
+
+  const gradeInputs = studentBody.querySelectorAll(".journal-grade");
+
+  if (!gradeInputs.length) {
+    showMessage($("#gradeMessage"), "Avval sinfni tanlang.", true);
+    return;
+  }
+
+  gradeInputs.forEach(input => {
+    input.value = value;
+  });
+
+  showMessage(
+    $("#gradeMessage"),
+    `Barcha ${gradeInputs.length} ta o‘quvchiga ${value} bahosi qo‘yildi. Endi saqlang.`
+  );
+});
 
   classSelect.addEventListener("change", () => {
     const selectedClass = classSelect.value;
