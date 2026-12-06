@@ -220,14 +220,14 @@ function getStageCatalog(db, userId) {
       .filter(item => item.userId === userId && item.stageId === stage.id)
       .sort((a, b) => Number(b.createdAt) - Number(a.createdAt));
     const latest = attempts[0] || null;
-    const previous = stage.order === 1
-      ? true
-      : db.stageAttempts.some(item =>
-          item.userId === userId &&
-          item.stageId === STAGES[stage.order - 2].id &&
-          item.completed === true
-        );
-    const active = attempts.find(item => !item.completed) || null;
+const previous = stage.order === 1
+  ? true
+  : db.stageAttempts.some(item =>
+      item.userId === userId &&
+      item.stageId === STAGES[stage.order - 2].id &&
+      item.completed === true &&
+      item.passed === true
+    );    const active = attempts.find(item => !item.completed) || null;
     return {
       id: stage.id,
       title: stage.title,
