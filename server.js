@@ -369,15 +369,12 @@ const selectedSubjects = role === "teacher"
     )]
   : [];
 
-if (role === "teacher" && selectedSubjects.length === 0) {
+if (
+  role === "teacher" &&
+  (selectedSubjects.length < 1 || selectedSubjects.length > 2)
+) {
   return res.status(400).json({
-    error: "Kamida bitta fan tanlang"
-  });
-}
-
-if (role === "teacher" && selectedSubjects.length > SUBJECTS.length) {
-  return res.status(400).json({
-    error: "Fanlar soni noto‘g‘ri"
+    error: "O‘qituvchi 1 yoki 2 ta fan tanlashi kerak"
   });
 }
     const user = {
@@ -992,6 +989,18 @@ app.post("/api/admin/schedule", auth, only("admin"), (req, res) => {
       error: "Kun yoki dars raqami noto‘g‘ri"
     });
   }
+  const startTime = String(start || "");
+const endTime = String(end || "");
+
+if (
+  !/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime) ||
+  !/^([01]\d|2[0-3]):[0-5]\d$/.test(endTime) ||
+  startTime >= endTime
+) {
+  return res.status(400).json({
+    error: "Darsning boshlanish va tugash vaqtini to‘g‘ri kiriting"
+  });
+}
 
   const row = {
     id: "s_" + Date.now(),
@@ -1002,8 +1011,8 @@ app.post("/api/admin/schedule", auth, only("admin"), (req, res) => {
     day: Number(day),
     lesson: Number(lesson),
     room: String(room || ""),
-    start: String(start || ""),
-    end: String(end || "")
+  start: startTime,
+end: endTime
   };
 
   db.schedules.push(row);
@@ -1406,8 +1415,9 @@ if (
   const selected = [...new Set(incoming)];
 
   if (
-    selected.length === 0 ||
-    selected.some(item => !SUBJECTS.includes(item))
+   selected.length < 1 ||
+selected.length > 2 ||
+selected.some(item => !SUBJECTS.includes(item))
   ) {
     return res.status(400).json({
       error: "Fanlar ro‘yxati noto‘g‘ri"
