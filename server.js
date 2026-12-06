@@ -21,9 +21,29 @@ app.use(express.urlencoded({ extended: true }));
 app.use(express.static(path.join(__dirname, "public")));
 
 const SUBJECTS = [
-  "Algebra", "Geometriya", "Ona tili", "Adabiyot",
-  "Biologiya", "Iqtisodiyot", "Geografiya", "Chizmachilik",
-  "Rasm", "Ingliz tili", "Rus tili", "Matematika"
+  "Algebra",
+  "Geometriya",
+  "Ona tili",
+  "Adabiyot",
+  "Biologiya",
+  "Iqtisodiyot",
+  "Geografiya",
+  "Chizmachilik",
+  "Rasm",
+  "Ingliz tili",
+  "Rus tili",
+  "Matematika",
+  "Jismoniy tarbiya",
+  "Texnologiya",
+  "Fizika",
+  "O‘qish",
+  "Kimyo",
+  "Tarix",
+  "O‘zbekiston tarixi",
+  "Jahon tarixi",
+  "Tarbiya",
+  "Kelajak soati",
+  "Informatika"
 ];
 
 const CLASSES = [];
@@ -234,6 +254,23 @@ function teacherCanAccessClass(teacher, className) {
   return Array.isArray(teacher.classes) &&
     teacher.classes.includes(className);
 }
+function getTeacherSubjects(teacher) {
+  if (!teacher) return [];
+
+  const saved = Array.isArray(teacher.subjects)
+    ? teacher.subjects
+    : teacher.subject
+      ? [teacher.subject]
+      : [];
+
+  return [...new Set(
+    saved.filter(subject => SUBJECTS.includes(subject))
+  )];
+}
+
+function teacherCanTeachSubject(teacher, subject) {
+  return getTeacherSubjects(teacher).includes(subject);
+}
 
 // ===============================
 // HEALTH
@@ -262,14 +299,14 @@ app.post("/api/register", async (req, res) => {
     const db = req.db;
 
     const {
-      username,
-      password,
-      role,
-      fullName,
-      className,
-      subject
-    } = req.body;
-
+  username,
+  password,
+  role,
+  fullName,
+  className,
+  subject,
+  subjects
+} = req.body;
     if (!["student", "teacher"].includes(role)) {
       return res.status(400).json({
         error: "Noto‘g‘ri hisob turi"
@@ -316,12 +353,28 @@ app.post("/api/register", async (req, res) => {
       });
     }
 
-    if (role === "teacher" && !SUBJECTS.includes(subject)) {
-      return res.status(400).json({
-        error: "Fanni tanlang"
-      });
-    }
+const selectedSubjects = role === "teacher"
+  ? [...new Set(
+      (Array.isArray(subjects)
+        ? subjects
+        : subject
+          ? [subject]
+          : []
+      ).filter(item => SUBJECTS.includes(item))
+    )]
+  : [];
 
+if (role === "teacher" && selectedSubjects.length === 0) {
+  return res.status(400).json({
+    error: "Kamida bitta fan tanlang"
+  });
+}
+
+if (role === "teacher" && selectedSubjects.length > SUBJECTS.length) {
+  return res.status(400).json({
+    error: "Fanlar soni noto‘g‘ri"
+  });
+}
     const user = {
       id: "u_" + Date.now() + "_" +
         Math.random().toString(36).slice(2, 8),
@@ -331,7 +384,8 @@ app.post("/api/register", async (req, res) => {
       role,
       fullName: cleanName,
       className: normalized,
-      subject: role === "teacher" ? subject : "",
+      subject: role === "teacher" ? selectedSubjects[0] : "",
+subjects: selectedSubjects,
       classes: [],
       avatar: "",
       createdAt: new Date().toISOString(),
@@ -567,11 +621,11 @@ app.post("/api/grades", auth, only("teacher", "admin"), (req, res) => {
       });
     }
 
-    if (req.user.subject && req.user.subject !== subject) {
-      return res.status(403).json({
-        error: "Siz faqat o‘z faningizdan baho qo‘ya olasiz"
-      });
-    }
+if (!teacherCanTeachSubject(req.user, subject)) {
+  return res.status(403).json({
+    error: "Sizga bu fan biriktirilmagan"
+  });
+}
   }
 
   const row = {
@@ -901,7 +955,12 @@ app.post("/api/admin/schedule", auth, only("admin"), (req, res) => {
     u => u.id === teacherId && u.role === "teacher"
   );
 
-  if (!normalized || !teacher || !SUBJECTS.includes(subject)) {
+  if (
+  !normalized ||
+  !teacher ||
+  !SUBJECTS.includes(subject) ||
+  !teacherCanTeachSubject(teacher, subject)
+) {
     return res.status(400).json({
       error: "Jadval ma’lumotlarini tekshiring"
     });
@@ -1320,15 +1379,30 @@ app.patch("/api/admin/users/:id", auth, only("admin"), (req, res) => {
   }
 
   if (user.role === "teacher") {
-    if (req.body.subject !== undefined) {
-      if (!SUBJECTS.includes(req.body.subject)) {
-        return res.status(400).json({
-          error: "Fan noto‘g‘ri"
-        });
-      }
+if (
+  req.body.subjects !== undefined ||
+  req.body.subject !== undefined
+) {
+  const incoming = Array.isArray(req.body.subjects)
+    ? req.body.subjects
+    : req.body.subject
+      ? [req.body.subject]
+      : [];
 
-      user.subject = req.body.subject;
-    }
+  const selected = [...new Set(incoming)];
+
+  if (
+    selected.length === 0 ||
+    selected.some(item => !SUBJECTS.includes(item))
+  ) {
+    return res.status(400).json({
+      error: "Fanlar ro‘yxati noto‘g‘ri"
+    });
+  }
+
+  user.subjects = selected;
+  user.subject = selected[0];
+}
 
     if (req.body.classes !== undefined) {
       const classes = Array.isArray(req.body.classes)
